@@ -1,0 +1,12 @@
+import {
+  "JQ-ai-nb/miprelay" @mip,
+  "moonbitlang/core/debug",
+}
+
+pkgtype(kind: "foreign_library")
+
+supported_targets = "js"
+
+options(
+  link: { "js": { "format": "esm" } },
+)
