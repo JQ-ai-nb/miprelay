@@ -1,12 +1,14 @@
 ///|
+#derive(Eq, @debug.Debug)
 pub(all) enum Supercompression {
   Raw
   Zstd
-} derive(Eq, Debug)
+}
 
 ///|
 /// Header for the supported 2D texture profile. Faces are ordered +X, -X,
 /// +Y, -Y, +Z, -Z. Array layers each contain all faces of that layer.
+#derive(@debug.Debug)
 pub struct Header {
   vk_format : UInt32
   type_size : UInt32
@@ -21,7 +23,7 @@ pub struct Header {
   dfd : Span
   kvd : Span
   prelude_size : Int32
-} derive(Debug)
+}
 
 ///|
 fn mip_capacity(width : Int32, height : Int32) -> Int32 {

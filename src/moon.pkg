@@ -2,4 +2,7 @@ import {
   "moonbitlang/core/cmp",
   "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf8",
+  "gaato/zstd",
 }
+
+supported_targets = "js + native + wasm + wasm-gc"

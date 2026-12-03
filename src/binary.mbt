@@ -6,19 +6,21 @@ let identifier : Bytes = b"\xABKTX 20\xBB\r\n\x1A\n"
 
 ///|
 /// Errors at the format and data-source boundary.
+#derive(@debug.Debug)
 pub suberror TextureError {
   Truncated(String)
   Invalid(String)
   Unsupported(String)
   Limit(String)
-} derive(Debug)
+}
 
 ///|
 /// A half-open byte range with coordinates relative to the source file.
+#derive(Eq, @debug.Debug)
 pub(all) struct Span {
   offset : UInt64
   length : UInt64
-} derive(Eq, Debug)
+}
 
 ///|
 fn Span::check(

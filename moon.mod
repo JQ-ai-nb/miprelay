@@ -13,3 +13,7 @@ readme = "README.md"
 keywords = [ "ktx2", "texture", "webgpu", "streaming" ]
 
 source = "src"
+
+import {
+  "gaato/zstd@0.6.1",
+}
