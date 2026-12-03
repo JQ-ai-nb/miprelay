@@ -1,0 +1,57 @@
+# MipRelay
+
+MipRelay 是面向 MoonBit 和 WebGPU 的 KTX2 纹理读写与渐进加载库。网页模型预览器可以先加载低分辨率 mip，再按网络与解压预算补齐细节。资产构建工具也能从同一份纹理提取数组层或立方体面，或重新打包选定的 mip。
+
+MoonBit 核心负责格式解析、64 位文件区间、纹素块布局、调度、解压及写出。Node 示例接入本地文件，浏览器示例接入 HTTP Range 和 WebGPU。库与示例通过 Khronos 工具生成的 KTX2 文件互通。
+
+## 快速运行
+
+需要 MoonBit 1.0 RC1 或兼容版本、Node.js 22+。用具备 WebGPU 的 Chromium 打开浏览器示例。
+
+```sh
+moon update
+moon test --target js --deny-warn
+moon build --target js --release --deny-warn
+node tools/serve.mjs 8080
+```
+
+打开 [本地渐进预览](http://127.0.0.1:8080/)。页面先显示 16 × 16 预览，点击“加载完整分辨率”后加载至 256 × 256。也可切换 Zstd 或 BC3 示例。
+
+## 三个可复现的用法
+
+| 用法 | 输入与运行 | 可核对的结果 |
+| --- | --- | --- |
+| 限带宽的网页预览 | 浏览器打开 `/` 或 `/?texture=zstd`，再点击加载完整分辨率 | Chromium 实测首屏 RGBA8 共读取 1,800／349,960 字节，Zstd 共读取 1,279／117,229 字节，均计入元数据。补载后可以看到 mip 0 |
+| 提取环境贴图的单个面 | `node tools/miprelay.mjs face fixtures/array-cube.ktx2 1 1 4 face.bin` | 提取第 1 级 mip、第 1 个数组元素的 +Z 面，索引从 0 开始。读完元数据后仅需再读取 16 字节，内容与 Khronos 工具一致 |
+| 产出低分辨率资产包 | `node tools/miprelay.mjs repack fixtures/preview.ktx2 2 3 zstd reduced.ktx2` | 得到 64 × 64、32 × 32、16 × 16 三层，验证程序用 Khronos 工具逐级解码并比较纹素 |
+
+命令行写入指定的新文件。`inspect` 可查看格式、层数、压缩方式及每个 mip 的 64 位区间。
+
+```sh
+node tools/miprelay.mjs inspect fixtures/preview-zstd.ktx2
+python tools/test-interop.py --ktx ktx
+```
+
+## 库接口
+
+- `read_header` 和 `open_prefix` 允许调用方先读取固定头，再按需补读元数据。`open_bytes` 用于完整字节源。
+- `Texture::plan_batch` 优先选择小 mip，同时限制传输字节数、解压字节数和单次请求大小。`Texture::image_in_file` 为未超压缩的数组层和立方体面提供单独文件区间。
+- `Texture::decode_level` 对 Zstd 帧设置窗口与输出上限，`webgpu_texture` 和 `webgpu_copy` 提供设备特性检查、复制行距和物理块尺寸。
+- `write_rgba8` 将已有 RGBA8 像素打包成纹理。`repack` 保留指定 mip 区间和像素数据，可切换无超压缩与 Zstd。
+
+读取范围为具有明确 VkFormat 的单平面 2D、2D 数组、立方体及立方体数组。格式表提供 RGBA8、BGRA8、部分单通道和浮点格式，以及 BC、ETC2/EAC、ASTC LDR 的 WebGPU 映射。浏览器上传取决于适配器实际启用的格式特性。带 Basis 码流的资产可在构建阶段用 Khronos 工具转为目标 GPU 格式。
+
+## 验证与来源
+
+```sh
+moon fmt --check
+moon check --target wasm-gc --deny-warn
+moon test --target wasm --deny-warn
+moon test --target wasm-gc --deny-warn
+moon test --target js --deny-warn
+python tools/test-interop.py --ktx ktx
+```
+
+Chromium 集成测试使用 Playwright 并需要启用 WebGPU 的适配器。安装 Playwright 和 Chromium 后执行 `node tools/test-browser.mjs`。测试也可以通过 `MIPRELAY_PLAYWRIGHT` 和 `MIPRELAY_CHROMIUM` 指定现有安装。
+
+详见 [设计与兼容范围](docs/design.md)、[样例生成方法](fixtures/README.md) 和 [许可证及来源](THIRD_PARTY_NOTICES.md)。项目采用 Apache-2.0 许可证。

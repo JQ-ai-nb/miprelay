@@ -5,3 +5,5 @@ dist/
 __pycache__/
 *.pyc
 *.tmp
+deliverables/
+node_modules/

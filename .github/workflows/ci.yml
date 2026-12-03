@@ -1,0 +1,44 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+      - name: Install MoonBit
+        run: |
+          set -euo pipefail
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Check all core targets and build the JS binding
+        run: |
+          moon version --all
+          moon update
+          moon fmt --check
+          for target in js wasm wasm-gc native; do
+            moon check --target "$target" --deny-warn
+            moon test --target "$target" --deny-warn
+          done
+          moon build --target js --release --deny-warn
+      - name: Verify with Khronos KTX-Software v4.4.2
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/ktx-software.tar.bz2"
+          directory="$RUNNER_TEMP/ktx-software"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.tar.bz2 \
+            --output "$archive"
+          echo "a8781bad05f9624edbf910b7f258cd0a4ba7d3e63b49ecc0a0ab440bf6a0a245  $archive" | sha256sum --check
+          mkdir -p "$directory"
+          tar -xjf "$archive" -C "$directory"
+          ktx="$(find "$directory" -type f -name ktx -print -quit)"
+          test -n "$ktx"
+          python3 tools/test-interop.py --ktx "$ktx"
