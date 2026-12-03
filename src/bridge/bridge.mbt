@@ -124,12 +124,16 @@ pub fn plan_batch(
 #export_name("gpu_texture")
 pub fn gpu_texture(
   texture : @mip.Texture,
-  features : Array[String],
+  features : String,
   max_size : Int32,
   max_layers : Int32,
 ) -> String {
   host(() => {
-    let descriptor = texture.webgpu_texture(features, max_size, max_layers)
+    let descriptor = texture.webgpu_texture(
+      features.split(",").map(part => part.to_owned()).to_array(),
+      max_size,
+      max_layers,
+    )
     let json : Json = {
       "format": descriptor.format,
       "width": descriptor.width,
