@@ -16,10 +16,11 @@ WebGPU 描述符按目标设备限制验证尺寸、图层数与压缩特性。�
 
 重打包把选中区间的第一层变成基准层，重算索引和对齐，并保留色彩描述、朝向和应用元数据。输出每层可以直接写出，或单独做带校验和的 Zstd 压缩。GPU 压缩纹素块保留原始字节。RGBA8 入口接受上游提供的连续像素数据和已生成的 mip 层。
 
-当前实现针对单平面 2D 显式 GPU 格式。字节保持测试使用 RGBA8、BC3 及立方体数组。ETC2 和 ASTC 有布局与设备特性映射，实机采样取决于相应设备支持。KTX1、3D 纹理、Basis Universal、ZLIB、空容器等输入通过错误返回其边界。需要这些格式的离线工具可以先用 libktx 转换到受支持的部署格式。
+上述上传布局面向设备支持的单平面二维 GPU 格式。离线工具另有第 4 版容器处理接口，覆盖 1D、3D、ZLIB、ETC1S 与 UASTC LDR，并可按层、面和深度块取数据。ETC1S 裁剪时重写 SGD 描述索引。 [兼容矩阵](ktx2-conformance.md)
 
 ## 现有实现与项目范围
 
-- libktx 提供跨语言可用的完整纹理工具链、压缩与转换。MipRelay 使用其作为外部判定器，为 MoonBit 调用者提供轻量的文件区间和预算 API。 [KTX-Software](https://github.com/KhronosGroup/KTX-Software)
+- libktx 提供跨语言可用的完整纹理工具链、压缩与转换。MipRelay 使用其作为独立判定器及可选 Basis 编解码后端，MoonBit 处理容器、重写和预算。 [KTX-Software](https://github.com/KhronosGroup/KTX-Software)
 - KTX-Parse 提供 JavaScript 读写，Rust 的 ktx2 crate 提供纹理迭代读取。MipRelay 将预算、逐级上传和可选格式重打包置于同一套 MoonBit 公共接口。 [KTX-Parse](https://github.com/donmccurdy/KTX-Parse) · [Rust ktx2](https://github.com/BVE-Reborn/ktx2)
 - MoonBit 的 three-mbt 已有接入外部 Three.js KTX2 Loader 的路径，mbt-filetype 可按文件签名识别 KTX2。MipRelay 的接口可直接由 MoonBit 读取纹素块、单面文件区间和调度计划，也可供不同渲染器集成。 [three-mbt](https://github.com/mizchi/three-mbt) · [mbt-filetype](https://mooncakes.io/docs/Mr-Houjie/mbt-filetype)
+- three.mbt 已有 KTX2 加载器，MargoEngine 已实现 Range 渐进加载和显存调度。MipRelay 的同一容器索引也可用于离线体纹理读取、连续 mip 重写及浏览器首屏传输预算。 [three.mbt](https://github.com/moonbit-community/three.mbt) · [MargoEngine](https://www.npmjs.com/package/@margoengine/decoders)

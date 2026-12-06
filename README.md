@@ -4,6 +4,10 @@ MipRelay 是面向 MoonBit 和 WebGPU 的 KTX2 纹理读写与渐进加载库。
 
 MoonBit 核心负责格式解析、64 位文件区间、纹素块布局、调度、解压及写出。Node 示例接入本地文件，浏览器示例接入 HTTP Range 和 WebGPU。库与示例通过 Khronos 工具生成的 KTX2 文件互通。
 
+## KTX 2.0 容器兼容
+
+新版以正式发布的 KTX 2.0 第 4 版为基准。MoonBit 的容器层覆盖一维、二维、三维、立方体和相应数组。它能用 DFD 和 64 位索引计算读取区间，用 Raw、Zstd 或 ZLIB 路径提取子资源，将含 ETC1S／UASTC 的连续 mip 无损重组为新文件。ETC1S 重组会同步更新 SGD。Basis 转码、参考语义校验和可选编码入口调用 Khronos KTX-Software。网页渐进预览沿用预算化的二维 WebGPU 路径。 [兼容矩阵和复现命令](docs/ktx2-conformance.md)
+
 ## 快速运行
 
 需要 MoonBit 1.0 RC1 或兼容版本、Node.js 22+。用具备 WebGPU 的 Chromium 打开浏览器示例。
@@ -39,7 +43,7 @@ python tools/test-interop.py --ktx ktx
 - `Texture::decode_level` 对 Zstd 帧设置窗口与输出上限，`webgpu_texture` 和 `webgpu_copy` 提供设备特性检查、复制行距和物理块尺寸。
 - `write_rgba8` 将已有 RGBA8 像素打包成纹理。`repack` 保留指定 mip 区间和像素数据，可切换无超压缩与 Zstd。
 
-读取范围为具有明确 VkFormat 的单平面 2D、2D 数组、立方体及立方体数组。格式表提供 RGBA8、BGRA8、部分单通道和浮点格式，以及 BC、ETC2/EAC、ASTC LDR 的 WebGPU 映射。浏览器上传取决于适配器实际启用的格式特性。带 Basis 码流的资产可在构建阶段用 Khronos 工具转为目标 GPU 格式。
+以上 WebGPU 和旧版读写接口用于具有明确 VkFormat 的单平面 2D、2D 数组、立方体及立方体数组。格式表提供 RGBA8、BGRA8、部分单通道和浮点格式，以及 BC、ETC2/EAC、ASTC LDR 的 WebGPU 映射。浏览器上传取决于适配器实际启用的格式特性。带 Basis 码流的资产可用 `transcode-standard` 转为目标 GPU 格式。
 
 ## 验证与来源
 

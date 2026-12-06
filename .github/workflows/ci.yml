@@ -43,3 +43,4 @@ jobs:
           ktx="$(find "$directory" -type f -name ktx -print -quit)"
           test -n "$ktx"
           python3 tools/test-interop.py --ktx "$ktx"
+          python3 tools/test-standards.py --ktx "$ktx"
