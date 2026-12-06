@@ -1,0 +1,11 @@
+import {
+  "moonbitlang/core/cmp",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
+}
+
+supported_targets = "js + native + wasm + wasm-gc"
+
+import {
+  "moonbitlang/core/encoding/base64",
+} for "wbtest"
