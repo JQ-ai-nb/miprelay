@@ -1,6 +1,6 @@
 name = "JQ-ai-nb/miprelay"
 
-version = "0.1.0"
+version = "0.2.0"
 
 description = "KTX2 texture I/O and budgeted mip streaming for MoonBit and WebGPU."
 
@@ -16,4 +16,5 @@ source = "src"
 
 import {
   "gaato/zstd@0.6.1",
+  "gaato/deflate@0.4.1",
 }

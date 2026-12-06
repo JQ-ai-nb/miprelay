@@ -1,0 +1,9 @@
+import {
+  "JQ-ai-nb/miprelay/standard",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/debug",
+  "gaato/zstd",
+  "gaato/deflate/zlib",
+}
+
+supported_targets = "js + native + wasm + wasm-gc"

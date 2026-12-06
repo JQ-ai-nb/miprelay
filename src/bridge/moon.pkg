@@ -1,5 +1,7 @@
 import {
   "JQ-ai-nb/miprelay" @mip,
+  "JQ-ai-nb/miprelay/standard",
+  "JQ-ai-nb/miprelay/transform",
   "moonbitlang/core/debug",
 }
 
