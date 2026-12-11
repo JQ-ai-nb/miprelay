@@ -1,0 +1,13 @@
+import {
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/math",
+}
+
+import {
+  "JQ-ai-nb/miprelay",
+  "JQ-ai-nb/miprelay/standard",
+  "JQ-ai-nb/miprelay/transform",
+} for "test"
+
+supported_targets = "js + native + wasm + wasm-gc"
