@@ -71,7 +71,9 @@ def check_archive(release, package):
                     "src/standard/moon.pkg", "src/transform/moon.pkg",
                     "src/asset-demo/moon.pkg", "src/asset-demo/main.mbt"}
         private = {".git", ".mooncakes", "_build", "work", "deliverables", "node_modules"}
-        if not expected.issubset(entries) or any(private.intersection(n.split("/")) for n in entries):
+        if not expected.issubset(entries) or any(
+            private.intersection(n.split("/")) or n.endswith("/pkg.generated.mbti") for n in entries
+        ):
             raise RuntimeError(f"unexpected archive contents; missing {sorted(expected - entries)}")
         for member in archive.infolist():
             name = member.filename.replace("\\", "/")

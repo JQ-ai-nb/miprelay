@@ -7,3 +7,5 @@ __pycache__/
 *.tmp
 deliverables/
 node_modules/
+# Compiler-generated interface snapshots can differ between SDK versions.
+pkg.generated.mbti
