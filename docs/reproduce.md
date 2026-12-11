@@ -20,6 +20,18 @@ Verified JQ-ai-nb/miprelay@0.3.0 from the public registry
 
 [该提交的公开 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/48734496700) 在 JS、Wasm、Wasm-GC 和 Linux native 上各通过 31 项测试。发布 ZIP 的 SHA-256 为 `660bdb4ad6042f54f6654288ebfbcc058d224ebf3d74ed7e991c8a534ca3e159`。
 
+## 从立方体数组按指定顺序取面
+
+在当前源码根目录运行以下命令，使用随仓库提供的双立方体纹理。请选一个尚不存在的输出文件名。
+
+```sh
+moon update
+moon build --target js --release --deny-warn
+node tools/miprelay.mjs batch-standard fixtures/array-cube.ktx2 picked.bin 1:1:4:0 1:1:3:0 1:1:4:0
+```
+
+这三项都选择 mip 1、索引为 1 的立方体，依次取 4、3、4 号面。每个面 16 字节。3 号面和 4 号面在文件中相邻，程序读取 268 字节元数据后只需读取一个 32 字节区间，然后按给定顺序写出 48 字节。输出是紧密拼接的原始面数据。对照时，用 `extract-standard` 分别提取这两个面，按 4、3、4 的顺序拼接即可逐字节比较。非相邻图层及 64 位文件位置可用 `python tools/test-cli-ranges.py` 复核。
+
 ## 观察预算对真实下载的影响
 
 本段使用包含“按预算加载一批”按钮的源码版本。在该工作目录执行以下命令，需要 Node.js 22+ 和支持 WebGPU 的 Chromium。
@@ -45,4 +57,4 @@ node tools/serve.mjs 8080
 - 运行 `moon test --target wasm-gc --deny-warn`。当前源码还会用带填充间隙的 R8 纹理检查分段读取，用尺寸不规则的双层体纹理检查裁剪后每一层和深度切片的字节。可切换 `js`、`wasm`、`native` 目标，native 需要该平台支持的 C 工具链。
 - 如已安装 Khronos KTX-Software 4.4.2 并完成前面的 JS 构建，运行 `python tools/test-standards.py --ktx ktx`，可复查 17 类输入的容器及重组结果。Basis 像素转码的外部依赖和 PVRTC1 小尺寸验证限制见[兼容矩阵](ktx2-conformance.md)。
 - 如已安装 Playwright 及支持 WebGPU、BC3 的 Chromium，运行 `node tools/test-browser.mjs`。浏览器用例观察实际网络请求，并抽取屏幕上的像素与样例纹素换算的颜色逐点比较。
-- [公开包复验工作流](../.github/workflows/registry-consumer.yml)可在该文件进入 GitHub 默认分支后手动触发。它在 Linux、macOS、Windows 上分别创建新的匿名 MoonBit 环境，按所选版本的 `moon.mod` 安装公开包并运行消费者。三个宿主使用 Wasm-GC 执行样例。这个工作流没有发布步骤。
+- [公开包复验工作流](../.github/workflows/registry-consumer.yml)在 Linux、macOS、Windows 上分别创建新的匿名 MoonBit 环境，安装手动指定的公开版本（默认 0.3.0），用 Wasm-GC 运行独立消费工程。该工作流只读，没有发布步骤。

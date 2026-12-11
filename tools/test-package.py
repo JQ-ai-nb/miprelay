@@ -12,14 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 MODULE = "JQ-ai-nb/miprelay"
 EXPECTED = "MipRelay: read one ZLIB mip and verified the 1x1 Raw thumbnail (4 bytes)"
 CHECK = "Consumer: 3x2 two-layer RGBA8 -> ZLIB -> cropped Zstd, both layers match"
-PKG = """import {
-  "JQ-ai-nb/miprelay",
-  "JQ-ai-nb/miprelay/standard",
-  "JQ-ai-nb/miprelay/transform",
-  "moonbitlang/core/debug",
-}
-pkgtype(kind: "executable")
-"""
+SPARSE_CHECK = "Consumer: three selections, one raw file read, original layer order preserved"
+
+
+def consumer_manifest(*, with_transform):
+    imports = [MODULE, f"{MODULE}/standard", "moonbitlang/core/debug"]
+    if with_transform:
+        imports.append(f"{MODULE}/transform")
+    return 'import {\n' + ''.join(f'  "{name}",\n' for name in imports) + '}\npkgtype(kind: "executable")\n'
+
+
 # A consumer's own two-layer, non-square image and fixed expected thumbnail pixels.
 # It does not import MipRelay's tests, sample code or fixtures.
 SOURCE = r"""
@@ -52,9 +54,37 @@ fn main {
 """
 
 
+SPARSE_SOURCE = r"""
+fn verify() -> Unit raise {
+  let file = @miprelay.write_rgba8(1, 1, [b"ABCDwxyz"], array_layers=2)
+  let image = @standard.open_bytes(file)
+  let a : @standard.SubresourceKey = { mip: 0, layer: 0U, face: 0U, depth_block: 0U }
+  let b : @standard.SubresourceKey = { mip: 0, layer: 1U, face: 0U, depth_block: 0U }
+  let plan = image.plan_raw_reads([b, a, b], max_request_bytes=8UL)
+  assert_eq(plan.requests.length(), 1)
+  let read = plan.requests[0]
+  assert_eq(read.length, 8UL)
+  let start = read.offset.to_int()
+  let payload = file[start:start + 8]
+  assert_eq(plan.slices.length(), 3)
+  let expected = [b"wxyz", b"ABCD", b"wxyz"]
+  for i, slice in plan.slices {
+    assert_eq(slice.request, 0)
+    let at = slice.offset.to_int()
+    assert_eq(slice.length, 4UL)
+    assert_eq(payload[at:at + 4].to_owned(), expected[i])
+  }
+}
+fn main {
+  verify() catch { err => abort(@debug.to_string(err)) }
+  println("Consumer: three selections, one raw file read, original layer order preserved")
+}
+"""
+
+
 def run_consumer(consumer, expected):
     result = subprocess.run(["moon", "run", ".", "--target", "wasm-gc", "--deny-warn"],
-                            cwd=consumer, capture_output=True, text=True)
+                            cwd=consumer, capture_output=True, encoding="utf-8", errors="replace")
     if result.returncode or expected not in result.stdout.splitlines():
         raise RuntimeError(result.stdout + result.stderr)
     print(result.stdout.strip())
@@ -99,8 +129,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry", action="store_true",
                         help="require the exact public release; do not use a local archive or workspace")
-    registry = parser.parse_args().registry
-    version = version_of(ROOT / "moon.mod")
+    parser.add_argument("--registry-version", metavar="X.Y.Z",
+                        help="verify this published version even when the checkout is newer")
+    args = parser.parse_args()
+    registry = args.registry
+    if args.registry_version and (not registry or not re.fullmatch(
+            r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", args.registry_version)):
+        parser.error("--registry-version requires --registry and a numeric X.Y.Z version")
+    version = args.registry_version or version_of(ROOT / "moon.mod")
     spec = f"{MODULE}@{version}"
     with TemporaryDirectory(prefix="miprelay-consumer-") as temp:
         working = Path(temp).resolve()
@@ -114,7 +150,7 @@ def main():
         if registry:
             # A successful local compilation alone could have used a workspace override.
             response = subprocess.run(["moon", "view", spec, "--json"], cwd=consumer,
-                                      capture_output=True, text=True)
+                                      capture_output=True, encoding="utf-8", errors="replace")
             if response.returncode or json.loads(response.stdout).get("status") != "success":
                 raise SystemExit(f"Public registry did not confirm {spec}:\n" + response.stdout + response.stderr)
             record = json.loads(response.stdout)["result"]
@@ -130,9 +166,13 @@ def main():
             for name in ("main.mbt", "moon.pkg"):
                 (consumer / name).write_bytes((package / "src" / "asset-demo" / name).read_bytes())
             run_consumer(consumer, EXPECTED)
-        (consumer / "moon.pkg").write_text(PKG, encoding="utf-8")
+        (consumer / "moon.pkg").write_text(consumer_manifest(with_transform=True), encoding="utf-8")
         (consumer / "main.mbt").write_text(SOURCE, encoding="utf-8")
         run_consumer(consumer, CHECK)
+        if tuple(int(part) for part in version.split(".")) >= (0, 4, 0):
+            (consumer / "moon.pkg").write_text(consumer_manifest(with_transform=False), encoding="utf-8")
+            (consumer / "main.mbt").write_text(SPARSE_SOURCE, encoding="utf-8")
+            run_consumer(consumer, SPARSE_CHECK)
         if registry:
             path = consumer / ".mooncakes" / "JQ-ai-nb" / "miprelay" / "moon.mod"
             if not path.is_file() or version_of(path) != version:

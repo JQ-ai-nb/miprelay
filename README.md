@@ -6,7 +6,7 @@ MoonBit 核心负责格式解析、64 位文件区间、纹素块布局、调度
 
 ## 从公开包开始
 
-[Mooncakes 0.3.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.3.0) 已发布。[复现指南](docs/reproduce.md)给出了从独立工程安装、核对两个图层字节和观察渐进加载的最短步骤，也标明了哪些结果来自公开版本、哪些需要当前源码。
+[Mooncakes 0.3.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.3.0) 已发布，可用于 KTX2 读写、单个子资源提取与渐进加载。GitHub 源码版 0.4.0 另提供批量子资源读取。要试用批量接口，请使用仓库源码。[复现指南](docs/reproduce.md)分别列出了公开包安装、批量提取和浏览器验证步骤。
 
 ## KTX 2.0 容器兼容
 
@@ -35,7 +35,7 @@ moon run src/asset-demo --target wasm-gc --deny-warn
 
 示例写入 RGBA8、重新封装为 ZLIB，再按索引读取一个 mip 并输出对应的 Raw 缩略纹理。通过 [示例源码](src/asset-demo/main.mbt) 可查看如何导入公开 API。CI 也会解开发布包，在另一个独立模块中运行同一个示例。
 
-验证本地发行包可运行 `python tools/test-package.py`。脚本还会创建一个独立工程，用它自己的 3 × 2 双层纹理通过公开 API 完成 ZLIB 编码、mip 裁剪和 Zstd 编码，并核对两个图层的字节。运行 `python tools/test-package.py --registry` 可复核公开发行版，该模式要求从公开 Mooncakes 解析同名同版，找不到即报错。
+验证本地发行包可运行 `python tools/test-package.py`。脚本会创建一个独立工程，核对双层纹理编解码、mip 裁剪和批量读取的字节与顺序。运行 `python tools/test-package.py --registry --registry-version 0.3.0` 可单独复核已发布版本的接口。
 
 ## 三个可复现的用法
 
@@ -57,6 +57,7 @@ python tools/test-interop.py --ktx ktx
 ## 库接口
 
 - 容器接口 `JQ-ai-nb/miprelay/standard` 负责 64 位 mip 索引、DFD、SGD 和子资源区间。变换接口 `JQ-ai-nb/miprelay/transform` 负责有界的逐层解压、mip 裁剪以及 Raw／Zstd／ZLIB 转换。
+- 源码版的 `Container::plan_raw_reads` 为选定的层、面和深度块生成精确的文件读取区间。命令行 `batch-standard` 使用同一接口，并返回各片段在输出文件中的偏移和长度。[批量提取示例](docs/reproduce.md#从立方体数组按指定顺序取面)
 - `read_header` 和 `open_prefix` 允许调用方先读取固定头，再按需补读元数据。`open_bytes` 用于完整字节源。
 - `Texture::plan_batch` 优先选择小 mip，同时限制传输字节数、解压字节数和单次请求大小。`Texture::image_in_file` 为未超压缩的数组层和立方体面提供单独文件区间。
 - `Texture::decode_level` 对 Zstd 帧设置窗口与输出上限，`webgpu_texture` 和 `webgpu_copy` 提供设备特性检查、复制行距和物理块尺寸。

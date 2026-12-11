@@ -1,8 +1,13 @@
 name: Verify published Mooncakes package
 
-# Select the branch or tag whose moon.mod declares the public release to test.
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Published Mooncakes version to install
+        required: true
+        default: '0.3.0'
+        type: string
 
 permissions:
   contents: read
@@ -57,13 +62,17 @@ jobs:
           Invoke-WebRequest -Uri 'https://cli.moonbitlang.com/install/powershell.ps1' -OutFile $installer
           & $installer
 
-      - name: Run the anonymous downstream consumer for the version in moon.mod
+      - name: Run the anonymous downstream consumer for the published version
+        env:
+          REGISTRY_VERSION: ${{ inputs.version }}
         shell: python
         run: |
+          import os
           import subprocess
           import sys
           subprocess.run(["moon", "version", "--all"], check=True)
           who = subprocess.check_output(["moon", "whoami"], text=True).strip()
           if who != "Not logged in":
               raise SystemExit("Expected an anonymous MoonBit home")
-          subprocess.run([sys.executable, "tools/test-package.py", "--registry"], check=True)
+          subprocess.run([sys.executable, "tools/test-package.py", "--registry",
+                          "--registry-version", os.environ["REGISTRY_VERSION"]], check=True)
