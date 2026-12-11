@@ -4,6 +4,10 @@ MipRelay 是面向 MoonBit 和 WebGPU 的 KTX2 纹理读写与渐进加载库。
 
 MoonBit 核心负责格式解析、64 位文件区间、纹素块布局、调度、解压及写出。Node 示例接入本地文件，浏览器示例接入 HTTP Range 和 WebGPU。库与示例通过 Khronos 工具生成的 KTX2 文件互通。
 
+## 从公开包开始
+
+[Mooncakes 0.3.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.3.0) 已发布。[复现指南](docs/reproduce.md)给出了从独立工程安装、核对两个图层字节和观察渐进加载的最短步骤，也标明了哪些结果来自公开版本、哪些需要当前源码。
+
 ## KTX 2.0 容器兼容
 
 新版以正式发布的 KTX 2.0 第 4 版为基准。MoonBit 的容器层覆盖一维、二维、三维、立方体和相应数组。它能用 DFD 和 64 位索引计算读取区间、提取子资源，在 Raw、Zstd、ZLIB 间无损转换，也能把 ETC1S／UASTC 的连续 mip 无损重组为新文件。ETC1S 重组会同步更新 SGD。Basis 转码、参考语义校验和可选编码入口调用 Khronos KTX-Software。网页渐进预览沿用预算化的二维 WebGPU 路径。 [兼容矩阵和复现命令](docs/ktx2-conformance.md)
@@ -19,7 +23,7 @@ moon build --target js --release --deny-warn
 node tools/serve.mjs 8080
 ```
 
-打开 [本地渐进预览](http://127.0.0.1:8080/)。页面先显示 16 × 16 预览，点击“加载完整分辨率”后加载至 256 × 256。也可切换 Zstd 或 BC3 示例。
+打开 [本地渐进预览](http://127.0.0.1:8080/)。页面先显示 16 × 16 预览，点击“加载完整分辨率”后加载至 256 × 256。也可切换 Zstd 或 BC3 示例。当前演示页可以分别设置每批传输和解压预算，并显示实际读取的区间数和字节数。选 Zstd 后，将两项预算分别设为 2414 和 4096 字节，可从首屏加载至 32 × 32。任意一项少 1 字节都会保留首屏，不发起新的纹理请求。
 
 ### 直接调用 MoonBit 库
 
@@ -31,7 +35,7 @@ moon run src/asset-demo --target wasm-gc --deny-warn
 
 示例写入 RGBA8、重新封装为 ZLIB，再按索引读取一个 mip 并输出对应的 Raw 缩略纹理。通过 [示例源码](src/asset-demo/main.mbt) 可查看如何导入公开 API。CI 也会解开发布包，在另一个独立模块中运行同一个示例。
 
-验证本地发行包可运行 `python tools/test-package.py`。脚本还会创建一个独立工程，用它自己的 3 × 2 双层纹理通过公开 API 完成 ZLIB 编码、mip 裁剪和 Zstd 编码，并核对两个图层的字节。版本正式发布后可运行 `python tools/test-package.py --registry`，该模式要求从公开 Mooncakes 解析同名同版，找不到即报错。
+验证本地发行包可运行 `python tools/test-package.py`。脚本还会创建一个独立工程，用它自己的 3 × 2 双层纹理通过公开 API 完成 ZLIB 编码、mip 裁剪和 Zstd 编码，并核对两个图层的字节。运行 `python tools/test-package.py --registry` 可复核公开发行版，该模式要求从公开 Mooncakes 解析同名同版，找不到即报错。
 
 ## 三个可复现的用法
 

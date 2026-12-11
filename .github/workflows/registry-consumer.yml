@@ -1,0 +1,69 @@
+name: Verify published Mooncakes package
+
+# Select the branch or tag whose moon.mod declares the public release to test.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    name: Public package / ${{ matrix.os }} / wasm-gc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Check out the selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Use a fresh MoonBit home outside the checkout
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          home = Path(os.environ["RUNNER_TEMP"]) / "miprelay-consumer-sdk"
+          home.mkdir(exist_ok=False)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print(f"MOON_HOME={home}", file=env)
+          with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as path:
+              print(home / "bin", file=path)
+
+      - name: Install MoonBit on Linux or macOS
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          installer="$RUNNER_TEMP/install-moonbit.sh"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://cli.moonbitlang.com/install/unix.sh --output "$installer"
+          bash "$installer"
+
+      - name: Install MoonBit on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $env:RUNNER_TEMP 'install-moonbit.ps1'
+          Invoke-WebRequest -Uri 'https://cli.moonbitlang.com/install/powershell.ps1' -OutFile $installer
+          & $installer
+
+      - name: Run the anonymous downstream consumer for the version in moon.mod
+        shell: python
+        run: |
+          import subprocess
+          import sys
+          subprocess.run(["moon", "version", "--all"], check=True)
+          who = subprocess.check_output(["moon", "whoami"], text=True).strip()
+          if who != "Not logged in":
+              raise SystemExit("Expected an anonymous MoonBit home")
+          subprocess.run([sys.executable, "tools/test-package.py", "--registry"], check=True)
