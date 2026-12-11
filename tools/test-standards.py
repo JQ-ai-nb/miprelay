@@ -376,23 +376,73 @@ def verify_volume_array(ktx, directory, fixtures_only):
           + (" and independently checked layer/slice bytes" if not fixtures_only else ""))
 
 
-def verify_backend_writes(ktx, directory):
-    rgb = next(case for case in CASES if case.name == "rgb8-npot")
-    source = directory / f"{rgb.name}.ktx2"
-    originals = [extract_reference(ktx, source, directory / f"compression-base-{mip}.bin",
-                                   mip, 0, 0, 0, rgb) for mip in range(rgb.levels)]
-    for codec, scheme in (("zstd", "KTX_SS_ZSTD"), ("zlib", "KTX_SS_ZLIB")):
-        output = directory / f"encoded-{codec}.ktx2"
-        cli("compress-standard", source, codec, 3, output, ktx=ktx)
-        info = ktx_info(ktx, output)
-        reference(rgb, info)
-        assert info["header"]["supercompressionScheme"] == scheme
-        assert cli("validate-standard", output, ktx=ktx)["valid"]
-        for mip, original in enumerate(originals):
-            actual = extract_reference(ktx, output, directory / f"compressed-{codec}-{mip}.bin",
-                                       mip, 0, 0, 0, rgb)
-            assert actual == original, f"{codec}: changed level {mip} bytes"
+def verify_lossless_writes(ktx, directory):
+    # A missing external executable proves that production lossless routes use
+    # the MoonBit implementation. Khronos is used separately as the oracle.
+    no_backend = str(directory / "absent-ktx")
+    cases = {case.name: case for case in CASES}
+    sources = (
+        ("rgb8-npot", "zstd", 3, "KTX_SS_ZSTD"),
+        ("rgb8-npot", "zlib", 6, "KTX_SS_ZLIB"),
+        ("volume-zlib", "raw", 0, "KTX_SS_NONE"),
+        ("array-zstd", "zlib", 6, "KTX_SS_ZLIB"),
+        ("basis-uastc-zstd", "raw", 0, "KTX_SS_NONE"),
+    )
+    for name, codec, quality, scheme in sources:
+        case = cases[name]
+        source = directory / f"{name}.ktx2"
+        output = directory / f"{name}-native-{codec}.ktx2"
+        cli("compress-standard", source, codec, quality, output, ktx=no_backend)
+        actual = ktx_info(ktx, output)
+        original = ktx_info(ktx, source)
+        reference(case, actual)
+        assert actual["header"]["supercompressionScheme"] == scheme
+        raw_source = source.read_bytes()
+        raw_output = output.read_bytes()
+        dfd, _, _ = SECTIONS
+        assert span(raw_source, original["index"][dfd]) == span(raw_output, actual["index"][dfd])
+        assert actual["keyValueData"]["KTXwriter"] == "MipRelay"
+        options = actual["keyValueData"].get("KTXwriterScParams")
+        assert options == (None if codec == "raw" else f"--{codec} {quality}")
+        layer = max(0, case.layers - 1)
+        for i in range(case.levels):
+            depth = max(0, (case.depth >> i) - 1)
+            target = "rgba8" if name.startswith("basis-") else None
+            before = extract_reference(ktx, source, directory / f"{name}-{codec}-{i}-ref.bin",
+                                       i, layer, 0, depth, case, target=target)
+            after = extract_reference(ktx, output, directory / f"{name}-{codec}-{i}-out.bin",
+                                      i, layer, 0, depth, case, target=target)
+            assert before == after, f"{codec}: {name} changed mip {i}"
+        print(f"MoonBit {name} -> {codec}: Khronos verified format and texels")
 
+    for name in ("volume-zlib", "basis-uastc-zstd"):
+        case = cases[name]
+        source = directory / f"{name}.ktx2"
+        legacy = directory / f"{name}-legacy.ktx2"
+        unsized = bytearray(source.read_bytes())
+        (dfd_offset,) = struct.unpack_from("<I", unsized, 48)
+        unsized[dfd_offset + 20:dfd_offset + 28] = bytes(8)
+        legacy.write_bytes(unsized)
+        output = directory / f"{name}-restored.ktx2"
+        cli("compress-standard", legacy, "raw", 0, output, ktx=no_backend)
+        restored = ktx_info(ktx, output)
+        reference(case, restored)
+        (actual_offset,) = struct.unpack_from("<I", output.read_bytes(), 48)
+        assert output.read_bytes()[actual_offset + 20:actual_offset + 28] == source.read_bytes()[
+            dfd_offset + 20:dfd_offset + 28]
+        data = directory / f"{name}-legacy-level.bin"
+        cli("level-standard", source, 0, data, ktx=no_backend)
+        assert span(output.read_bytes(), restored["index"]["levels"][0]) == data.read_bytes()
+        print(f"Legacy {name}: restored DFD storage size and kept level bytes")
+
+    basis = directory / "basis-etc1s.ktx2"
+    invalid = directory / "basis-invalid-recompress.ktx2"
+    result = invoke("node", ROOT / "tools/miprelay.mjs", "compress-standard",
+                    basis, "zlib", 3, invalid, environment=dict(os.environ, MIPRELAY_KTX=no_backend))
+    assert result.returncode and "transcode ETC1S" in result.stderr and not invalid.exists()
+
+
+def verify_backend_writes(ktx, directory):
     cube = next(case for case in CASES if case.name == "cube")
     source = directory / f"{cube.name}.ktx2"
     for codec, model, scheme in (("basis-lz", "KHR_DF_MODEL_ETC1S", "KTX_SS_BASIS_LZ"),
@@ -410,7 +460,7 @@ def verify_backend_writes(ktx, directory):
         actual = directory / f"encoded-{codec}-actual.bin"
         cli("extract-standard", output, 1, 0, 5, 0, actual, "--target", "rgba8", ktx=ktx)
         assert actual.read_bytes() == expected and len(expected) == 64
-    print("Khronos adapter writes: Zstd, ZLIB, ETC1S, UASTC with validation and texel checks")
+    print("Khronos adapter writes: ETC1S and UASTC with validation and texel checks")
 
 
 def verify(ktx, directory, fixtures_only):
@@ -436,6 +486,7 @@ def verify(ktx, directory, fixtures_only):
     verify_invalid(ktx, directory, fixtures_only)
     verify_invalid_format(ktx, directory, fixtures_only)
     if not fixtures_only:
+        verify_lossless_writes(ktx, directory)
         verify_backend_writes(ktx, directory)
 
 

@@ -29,6 +29,8 @@ jobs:
             moon test --target "$target" --deny-warn
           done
           moon build --target js --release --deny-warn
+      - name: Run the packaged API from a separate MoonBit module
+        run: python3 tools/test-package.py
       - name: Verify with Khronos KTX-Software v4.4.2
         run: |
           set -euo pipefail

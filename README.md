@@ -6,7 +6,7 @@ MoonBit 核心负责格式解析、64 位文件区间、纹素块布局、调度
 
 ## KTX 2.0 容器兼容
 
-新版以正式发布的 KTX 2.0 第 4 版为基准。MoonBit 的容器层覆盖一维、二维、三维、立方体和相应数组。它能用 DFD 和 64 位索引计算读取区间，用 Raw、Zstd 或 ZLIB 路径提取子资源，将含 ETC1S／UASTC 的连续 mip 无损重组为新文件。ETC1S 重组会同步更新 SGD。Basis 转码、参考语义校验和可选编码入口调用 Khronos KTX-Software。网页渐进预览沿用预算化的二维 WebGPU 路径。 [兼容矩阵和复现命令](docs/ktx2-conformance.md)
+新版以正式发布的 KTX 2.0 第 4 版为基准。MoonBit 的容器层覆盖一维、二维、三维、立方体和相应数组。它能用 DFD 和 64 位索引计算读取区间、提取子资源，在 Raw、Zstd、ZLIB 间无损转换，也能把 ETC1S／UASTC 的连续 mip 无损重组为新文件。ETC1S 重组会同步更新 SGD。Basis 转码、参考语义校验和可选编码入口调用 Khronos KTX-Software。网页渐进预览沿用预算化的二维 WebGPU 路径。 [兼容矩阵和复现命令](docs/ktx2-conformance.md)
 
 ## 快速运行
 
@@ -20,6 +20,16 @@ node tools/serve.mjs 8080
 ```
 
 打开 [本地渐进预览](http://127.0.0.1:8080/)。页面先显示 16 × 16 预览，点击“加载完整分辨率”后加载至 256 × 256。也可切换 Zstd 或 BC3 示例。
+
+### 直接调用 MoonBit 库
+
+只需 MoonBit 工具链即可运行纹理示例。
+
+```sh
+moon run src/asset-demo --target wasm-gc --deny-warn
+```
+
+示例写入 RGBA8、重新封装为 ZLIB，再按索引读取一个 mip 并输出对应的 Raw 缩略纹理。通过 [示例源码](src/asset-demo/main.mbt) 可查看如何导入公开 API。CI 也会解开发布包，在另一个独立模块中运行同一个示例。
 
 ## 三个可复现的用法
 
@@ -38,6 +48,7 @@ python tools/test-interop.py --ktx ktx
 
 ## 库接口
 
+- 容器接口 `JQ-ai-nb/miprelay/standard` 负责 64 位 mip 索引、DFD、SGD 和子资源区间。变换接口 `JQ-ai-nb/miprelay/transform` 负责有界的逐层解压、mip 裁剪以及 Raw／Zstd／ZLIB 转换。
 - `read_header` 和 `open_prefix` 允许调用方先读取固定头，再按需补读元数据。`open_bytes` 用于完整字节源。
 - `Texture::plan_batch` 优先选择小 mip，同时限制传输字节数、解压字节数和单次请求大小。`Texture::image_in_file` 为未超压缩的数组层和立方体面提供单独文件区间。
 - `Texture::decode_level` 对 Zstd 帧设置窗口与输出上限，`webgpu_texture` 和 `webgpu_copy` 提供设备特性检查、复制行距和物理块尺寸。
@@ -54,6 +65,8 @@ moon test --target wasm --deny-warn
 moon test --target wasm-gc --deny-warn
 moon test --target js --deny-warn
 python tools/test-interop.py --ktx ktx
+python tools/test-standards.py --ktx ktx
+python tools/test-package.py
 ```
 
 Chromium 集成测试使用 Playwright 并需要启用 WebGPU 的适配器。安装 Playwright 和 Chromium 后执行 `node tools/test-browser.mjs`。测试也可以通过 `MIPRELAY_PLAYWRIGHT` 和 `MIPRELAY_CHROMIUM` 指定现有安装。

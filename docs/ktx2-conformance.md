@@ -5,7 +5,7 @@ MipRelay 以 Khronos 正式发布的 **KTX 2.0 第 4 版（2.0.4）** 为交付�
 | 范围 | 读写和验证方式 |
 | --- | --- |
 | 1D、2D、3D、立方体及四种数组形态 | MoonBit 读取 64 位 mip 索引、DFD、键值元数据和 SGD。校验拓扑、区间、对齐及可推导的块大小。重建容器可裁剪连续 mip，并保留编码字节 |
-| Raw、Zstd、ZLIB | MoonBit 提供逐 mip 读取与有界解压。Raw 可按层、面、深度块直接读取区间。Zstd 和 ZLIB 校对解压长度后再取子资源 |
+| Raw、Zstd、ZLIB | MoonBit 提供逐 mip 读取、有界解压与无损重新封装。Raw 可按层、面、深度块直接读取区间。Zstd 和 ZLIB 校对解压长度后再取子资源 |
 | ETC1S / BasisLZ | MoonBit 读取全局描述表和数据范围。裁剪 mip 时缩减 ImageDesc 表，保持原始码本与保留层的编码数据。像素转码委托 Khronos |
 | UASTC LDR | 识别 DFD 并处理 Raw、Zstd 或 ZLIB 包装。保留原始编码块的重打包由 MoonBit 完成。需要 RGBA 或 GPU 编码数据时交给 Khronos 转码 |
 | 自定义数据格式与扩展 | 可识别的 DFD 布局可用于结构检查和保留编码数据。像素解释取决于适用编码器。未知超压缩方案或描述版本返回明确的错误 |
@@ -17,6 +17,7 @@ MipRelay 以 Khronos 正式发布的 **KTX 2.0 第 4 版（2.0.4）** 为交付�
 moon build --target js --release --deny-warn
 python tools/test-standards.py --ktx ktx
 python tools/test-interop.py --ktx ktx
+python tools/test-package.py
 ```
 
 下面的命令在 Khronos `ktx` 位于 PATH 或 `MIPRELAY_KTX` 指定其路径时可直接运行。保留测试样本可传 `--output work/ktx2-samples` 给 `tools/test-standards.py`，使用空目录。
@@ -29,10 +30,12 @@ node tools/miprelay.mjs transcode-standard etc1s-tail.ktx2 rgba8 tail-rgba.ktx2
 node tools/miprelay.mjs validate-standard tail-rgba.ktx2
 ```
 
-`extract-standard INPUT MIP LAYER FACE DEPTH OUTPUT` 使用从 0 开始的索引，DEPTH 表示深度块序号。带 `--target rgba8` 的命令使用 Khronos 转码并提取。ETC1S 提取省略目标时，由 Khronos 按通道数选择转码格式。`encode-standard` 提供 ETC1S 和 UASTC LDR 编码入口，`compress-standard` 提供 Zstd 与 ZLIB 超压缩入口。
+`extract-standard INPUT MIP LAYER FACE DEPTH OUTPUT` 使用从 0 开始的索引，DEPTH 表示深度块序号。带 `--target rgba8` 的命令使用 Khronos 转码并提取。ETC1S 提取省略目标时，由 Khronos 按通道数选择转码格式。`encode-standard` 提供 ETC1S 和 UASTC LDR 编码入口，`compress-standard INPUT raw|zstd|zlib LEVEL OUTPUT` 使用 MoonBit 完成无损转换。Raw 使用等级 0，Zstd 使用 1–22，ZLIB 使用 1–9。ETC1S 可先用 `transcode-standard` 得到明确的纹素格式。重压缩会记录当前选项，保留 DFD、朝向、通道重排和应用元数据。可推导的旧版无尺寸 DFD 在重写时恢复平面字节数，自定义无尺寸描述会返回错误。
 
-`inspect-standard` 可仅读取元数据，默认上限 16 MiB。当前 CLI 将完整重写和 Khronos 适配输入限制在 128 MiB，逐 mip 解压输出限制在 64 MiB。MoonBit 检查二进制结构，重写以合法输入为前提。`validate-standard` 再调用 Khronos 检查格式语义。外部转码、编码和验证的能力取决于所用 Khronos 版本，本仓库互通基准使用 v4.4.2。 [KTX-Software v4.4.2](https://github.com/KhronosGroup/KTX-Software/tree/v4.4.2)
+`inspect-standard` 可仅读取元数据，默认上限 16 MiB。当前 CLI 将完整重写和 Khronos 适配输入限制在 128 MiB，逐 mip 解压输出限制在 64 MiB。MoonBit 检查二进制结构，重写以合法输入为前提。逐级解压还检查编码长度、输出长度与编解码器校验结果。`validate-standard` 再调用 Khronos 检查格式语义。外部转码、编码和验证的能力取决于所用 Khronos 版本，本仓库互通基准使用 v4.4.2。 [KTX-Software v4.4.2](https://github.com/KhronosGroup/KTX-Software/tree/v4.4.2)
 
 ## 复审验证
 
-测试覆盖 17 种有效样本、三类结构错误和一类 VkFormat／typeSize 语义错误。互通测试生成可由独立 Khronos 工具读取的样本，检查原文件和重写产物、比较保留层的编码字节，并核对提取或转码后的纹素。3D 数组用可审计的体纹理样本合成，Khronos 的验证报告只允许 GPU API 支持警告，提取结果与原始层／切片字节直接比对。浏览器用既有测试验证二维首画面、补载和文件版本一致性。
+测试覆盖 17 种有效样本、三类结构错误和一类 VkFormat／typeSize 语义错误。互通测试生成可由独立 Khronos 工具读取的样本，检查原文件和重写产物、比较保留层的编码字节，并核对提取或转码后的纹素。3D 数组用可审计的体纹理样本合成，Khronos 的验证报告只允许 GPU API 支持警告，提取结果与原始层／切片字节直接比对。浏览器测试验证二维首画面、补载和文件版本一致性。
+
+无损输出测试将运行端的 `MIPRELAY_KTX` 指到不存在的文件，然后由测试侧的 Khronos 工具校验输出并比较原始纹素。覆盖 RGB8、3D、数组和 UASTC，以及丢失平面尺寸字段的旧式 ZLIB 与 UASTC 样例。`test-package.py` 解包实际交付 ZIP 并在独立的 MoonBit 模块中导入三个公开包，检查源码、许可证和示例完整性。

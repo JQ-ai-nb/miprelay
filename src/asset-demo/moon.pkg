@@ -1,0 +1,10 @@
+import {
+  "JQ-ai-nb/miprelay",
+  "JQ-ai-nb/miprelay/standard",
+  "JQ-ai-nb/miprelay/transform",
+  "moonbitlang/core/debug",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "js + native + wasm + wasm-gc"
