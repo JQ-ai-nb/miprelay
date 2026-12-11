@@ -71,13 +71,32 @@ pub fn standard_rebuild(file : Bytes, first : Int32, count : Int32) -> Bytes {
 }
 
 ///|
-#export_name("standard_inflate_level")
-pub fn standard_inflate_level(
-  scheme : UInt32,
+#export_name("standard_decode_mip")
+pub fn standard_decode_mip(
+  texture : @standard.Container,
+  mip : Int32,
   encoded : Bytes,
-  size : Int32,
+  limit : Int32,
 ) -> Bytes {
-  @transform.inflate_level(scheme, encoded, size) catch {
+  @transform.decode_mip(texture, mip, encoded, output_limit=limit) catch {
+    error => abort(@debug.to_string(error))
+  }
+}
+
+///|
+#export_name("standard_recompress")
+pub fn standard_recompress(
+  file : Bytes,
+  scheme : UInt32,
+  level : Int32,
+) -> Bytes {
+  let encoding : @transform.Encoding = match scheme {
+    0 => Raw
+    2 => Zstd(level)
+    3 => Zlib(level)
+    _ => abort("unknown output supercompression")
+  }
+  @transform.rebuild(file, encoding~) catch {
     error => abort(@debug.to_string(error))
   }
 }

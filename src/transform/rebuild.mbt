@@ -42,20 +42,32 @@ fn compare_keys(a : BytesView, b : BytesView) -> Int32 {
 }
 
 ///|
-fn put_writer(buffer : @buffer.Buffer) -> Unit {
-  let entry = b"KTXwriter\x00MipRelay\x00"
-  let size = entry.length().to_uint64()
-  buffer.write_uint_le(entry.length().reinterpret_as_uint())
-  buffer.write_bytesview(entry)
+fn put_entry(
+  buffer : @buffer.Buffer,
+  key : BytesView,
+  value : BytesView,
+) -> Unit {
+  let size = (key.length() + 1 + value.length()).to_uint64()
+  buffer.write_uint_le(size.to_uint())
+  buffer.write_bytesview(key)
+  buffer.write_byte(0)
+  buffer.write_bytesview(value)
   pad(buffer, align(size, 4UL) - size)
 }
 
 ///|
-fn rewrite_metadata(bytes : BytesView) -> Bytes {
+fn rewrite_metadata(
+  bytes : BytesView,
+  encoding_changed : Bool,
+  new_options : Bytes?,
+) -> Bytes {
   // The structural reader already checks the complete record and key ordering.
   let result = @buffer.Buffer()
   let mut offset = 0
-  let mut inserted = false
+  let mut writer_added = false
+  let mut options_added = false
+  let writer_key = b"KTXwriter"
+  let options_key = b"KTXwriterScParams"
   while offset < bytes.length() {
     let length = metadata_size(bytes, offset)
     let mut zero = offset + 4
@@ -64,18 +76,26 @@ fn rewrite_metadata(bytes : BytesView) -> Bytes {
     }
     let key = bytes[offset + 4:zero]
     let end = offset + 4 + align(length.to_uint64(), 4UL).to_int()
-    let comparison = compare_keys(key, b"KTXwriter")
-    if !inserted && comparison >= 0 {
-      put_writer(result)
-      inserted = true
+    let writer_order = compare_keys(key, writer_key)
+    let options_order = compare_keys(key, options_key)
+    if !writer_added && writer_order >= 0 {
+      put_entry(result, writer_key, b"MipRelay\x00")
+      writer_added = true
     }
-    if comparison != 0 {
+    if !options_added && options_order >= 0 && new_options is Some(options) {
+      put_entry(result, options_key, options)
+      options_added = true
+    }
+    if writer_order != 0 && !(encoding_changed && options_order == 0) {
       result.write_bytesview(bytes[offset:end])
     }
     offset = end
   }
-  if !inserted {
-    put_writer(result)
+  if !writer_added {
+    put_entry(result, writer_key, b"MipRelay\x00")
+  }
+  if !options_added && new_options is Some(options) {
+    put_entry(result, options_key, options)
   }
   result.to_bytes()
 }
@@ -130,12 +150,19 @@ fn select_global_data(
 ///|
 /// Rebuild the index for a contiguous mip interval, retaining the texel
 /// encoding, DFD, application metadata and (if needed) BasisLZ codebooks.
+/// Supplying an encoding applies lossless per-mip supercompression instead.
+/// BasisLZ is preserved only, since its mip data depends on its global tables.
 pub fn rebuild(
   file : BytesView,
   first~ : Int32 = 0,
   count? : Int32,
+  encoding? : Encoding,
   byte_limit~ : Int32 = 128 * 1024 * 1024,
+  decoded_limit~ : Int32 = 64 * 1024 * 1024,
 ) -> Bytes raise TransformError {
+  guard byte_limit > 0 && file.length() <= byte_limit else {
+    raise Limit("container exceeds the rewrite byte limit")
+  }
   let texture = @standard.open_bytes(file) catch {
     error => raise Invalid(@debug.to_string(error))
   }
@@ -148,9 +175,6 @@ pub fn rebuild(
   guard count > 0 && count <= remaining else {
     raise Invalid("requested mip interval is outside the file")
   }
-  guard byte_limit > 0 && file.length() <= byte_limit else {
-    raise Limit("container exceeds the rewrite byte limit")
-  }
   let selected : Array[@standard.Level] = []
   for i in first..<(first + count) {
     selected.push(
@@ -159,8 +183,20 @@ pub fn rebuild(
       },
     )
   }
-  let dfd = section(file, h.dfd)
-  let kvd = rewrite_metadata(section(file, h.kvd))
+  let dfd_bytes = section(file, h.dfd)
+  let (scheme, dfd, alignment, options) = match encoding {
+    None => (h.scheme, dfd_bytes.to_owned(), texture.level_alignment, None)
+    Some(codec) => {
+      if h.scheme == 1 {
+        raise Invalid("transcode ETC1S before changing supercompression")
+      }
+      let scheme = codec.scheme()
+      let options = codec.options()
+      let (dfd, raw_alignment) = sized_descriptor(texture, dfd_bytes)
+      (scheme, dfd, if scheme == 0 { raw_alignment } else { 1UL }, options)
+    }
+  }
+  let kvd = rewrite_metadata(section(file, h.kvd), encoding is Some(_), options)
   let sgd = select_global_data(file, texture, first, count)
   let dfd_start = 80UL + 24UL * count.to_uint64()
   let kvd_start = dfd_start + dfd.length().to_uint64()
@@ -172,10 +208,25 @@ pub fn rebuild(
     sgd_start + sgd.length().to_uint64()
   }
   let offsets = Array::make(count, 0UL)
+  let payloads : Array[BytesView] = Array::make(count, b""[:])
   let mut cursor = prelude_end
   for i = count - 1; i >= 0; i = i - 1 {
-    offsets[i] = align(cursor, texture.level_alignment)
-    cursor = offsets[i] + selected[i].span.length
+    let encoded = section(file, selected[i].span)
+    let payload = match encoding {
+      None => encoded
+      Some(codec) => {
+        let decoded = decode_mip(
+          texture,
+          first + i,
+          encoded,
+          output_limit=decoded_limit,
+        )
+        encode_level(decoded, codec)[:]
+      }
+    }
+    payloads[i] = payload
+    offsets[i] = align(cursor, alignment)
+    cursor = offsets[i] + payload.length().to_uint64()
     if cursor > byte_limit.to_uint64() {
       raise Limit("rebuilt file exceeds the rewrite byte limit")
     }
@@ -195,7 +246,7 @@ pub fn rebuild(
       count.reinterpret_as_uint()
     },
   )
-  out.write_uint_le(h.scheme)
+  out.write_uint_le(scheme)
   out.write_uint_le(dfd_start.to_uint())
   out.write_uint_le(dfd.length().reinterpret_as_uint())
   out.write_uint_le(kvd_start.to_uint())
@@ -204,7 +255,7 @@ pub fn rebuild(
   out.write_uint64_le(sgd.length().to_uint64())
   for i in 0..<count {
     out.write_uint64_le(offsets[i])
-    out.write_uint64_le(selected[i].span.length)
+    out.write_uint64_le(payloads[i].length().to_uint64())
     out.write_uint64_le(selected[i].decoded_bytes)
   }
   out.write_bytesview(dfd)
@@ -215,42 +266,17 @@ pub fn rebuild(
   }
   let mut end = prelude_end
   for i = count - 1; i >= 0; i = i - 1 {
-    let span = selected[i].span
+    let payload = payloads[i]
     pad(out, offsets[i] - end)
-    out.write_bytesview(section(file, span))
-    end = offsets[i] + span.length
+    out.write_bytesview(payload)
+    end = offsets[i] + payload.length().to_uint64()
   }
-  out.to_bytes()
-}
-
-///|
-/// Decode a single mip whose encoding has independent levels. The caller
-/// supplies the validated index size and enforces its allocation budget.
-pub fn inflate_level(
-  scheme : UInt32,
-  encoded : BytesView,
-  decoded_bytes : Int32,
-) -> Bytes raise TransformError {
-  guard decoded_bytes > 0 else {
-    raise Invalid("expected decoded length is zero")
+  let output = out.to_bytes()
+  if encoding is Some(_) {
+    // Check the rewritten metadata and layout, including legacy DFD recovery.
+    ignore(@standard.open_bytes(output)) catch {
+      error => raise Invalid(@debug.to_string(error))
+    }
   }
-  if scheme == 0 && encoded.length() != decoded_bytes {
-    raise Invalid("raw level byte count differs from its index")
-  }
-  let bytes = match scheme {
-    0 => encoded.to_owned()
-    2 =>
-      @zstd.decompress(encoded, max_output=decoded_bytes, max_window_bits=26) catch {
-        error => raise Codec(@debug.to_string(error))
-      }
-    3 =>
-      @zlib.decompress(encoded, max_output=decoded_bytes) catch {
-        error => raise Codec(@debug.to_string(error))
-      }
-    _ => raise Invalid("this level needs a format-specific transcoder")
-  }
-  guard bytes.length() == decoded_bytes else {
-    raise Invalid("decoded level byte count differs from its index")
-  }
-  bytes
+  output
 }

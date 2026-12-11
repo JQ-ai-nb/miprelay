@@ -83,13 +83,14 @@ function extractArgs(info, level, layer, face, depth) {
   return flags;
 }
 
-function decodeLevel(fd, info, entry) {
+function decodeLevel(fd, texture, info, level) {
+  const entry = info.levels[level];
   const size = BigInt(entry.uncompressedByteLength);
   if (size === 0n) throw new Error("BasisLZ mip needs transcode-standard");
   if (size > BigInt(decodedLimit)) throw new Error("Decoded mip exceeds byte budget");
   const encoded = readAt(fd,
     { offset: BigInt(entry.byteOffset), length: BigInt(entry.byteLength) }, fileLimit);
-  return mip.standard_inflate_level(info.supercompressionScheme, encoded, Number(size));
+  return mip.standard_decode_mip(texture, level, encoded, decodedLimit);
 }
 
 function extractBlocks(fd, texture, info, level, layer, face, depth) {
@@ -100,7 +101,7 @@ function extractBlocks(fd, texture, info, level, layer, face, depth) {
   if (info.supercompressionScheme === 0) {
     return readAt(fd, { offset: BigInt(entry.byteOffset) + offset, length }, decodedLimit);
   }
-  const decoded = decodeLevel(fd, info, entry);
+  const decoded = decodeLevel(fd, texture, info, level);
   return decoded.subarray(Number(offset), Number(offset + length));
 }
 
@@ -125,7 +126,7 @@ export function runStandard(args) {
       "node tools/miprelay.mjs level-standard INPUT MIP OUTPUT.bin",
       "node tools/miprelay.mjs extract-standard INPUT MIP LAYER FACE DEPTH OUTPUT.bin [--target TARGET]",
       "node tools/miprelay.mjs transcode-standard INPUT TARGET OUTPUT.ktx2",
-      "node tools/miprelay.mjs compress-standard INPUT zstd|zlib LEVEL OUTPUT.ktx2",
+      "node tools/miprelay.mjs compress-standard INPUT raw|zstd|zlib LEVEL OUTPUT.ktx2",
       "node tools/miprelay.mjs encode-standard INPUT basis-lz|uastc OUTPUT.ktx2",
     ].join("\n"));
   }
@@ -152,9 +153,9 @@ export function runStandard(args) {
     }
     if (action === "level-standard") {
       const [level, output] = rest;
-      const entry = info.levels[natural(level)];
-      if (!entry) throw new Error("Requested mip does not exist");
-      const decoded = decodeLevel(fd, info, entry);
+      const index = natural(level);
+      if (!info.levels[index]) throw new Error("Requested mip does not exist");
+      const decoded = decodeLevel(fd, texture, info, index);
       writeFileSync(output, decoded, { flag: "wx" });
       console.log(JSON.stringify({ bytes: decoded.length }));
       return;
@@ -166,6 +167,19 @@ export function runStandard(args) {
         natural(level), natural(layer), natural(face), natural(depth));
       writeFileSync(output, decoded, { flag: "wx" });
       console.log(JSON.stringify({ bytes: decoded.length }));
+      return;
+    }
+    if (action === "compress-standard") {
+      const [codec, level, output] = rest;
+      const n = natural(level);
+      const modes = { raw: 0, zstd: 2, zlib: 3 };
+      const valid = codec === "raw" ? n === 0 :
+        codec === "zstd" ? n >= 1 && n <= 22 : codec === "zlib" && n >= 1 && n <= 9;
+      if (!valid) throw new Error("Use raw 0, zstd 1–22 or zlib 1–9");
+      const bytes = readAt(fd, { offset: 0n, length: stat.size }, fileLimit);
+      const encoded = mip.standard_recompress(bytes, modes[codec], n);
+      writeFileSync(output, encoded, { flag: "wx" });
+      console.log(JSON.stringify({ bytes: encoded.length }));
       return;
     }
     if (stat.size > BigInt(fileLimit)) throw new Error("File exceeds the Khronos adapter byte budget");
@@ -182,13 +196,6 @@ export function runStandard(args) {
     } else if (action === "transcode-standard") {
       const [target, output] = rest;
       outputFromTool(["transcode", "--target", loweredTarget(target), path], output, true);
-    } else if (action === "compress-standard") {
-      const [scheme, level, output] = rest;
-      const n = natural(level);
-      if (!["zstd", "zlib"].includes(scheme) || n < 1 || n > (scheme === "zstd" ? 22 : 9)) {
-        throw new Error("Use zstd level 1–22 or zlib level 1–9");
-      }
-      outputFromTool(["deflate", "--" + scheme, String(n), path], output, true);
     } else {
       const [codec, output] = rest;
       if (!["basis-lz", "uastc"].includes(codec)) throw new Error("Use basis-lz or uastc");

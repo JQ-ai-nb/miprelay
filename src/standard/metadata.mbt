@@ -111,14 +111,19 @@ fn validate_metadata(
       }
     }
   }
-  if entries.get("KTXglFormat") is Some(value) && value.length() != 12 {
-    raise Invalid("invalid KTXglFormat size")
+  if entries.get("KTXglFormat") is Some(value) &&
+    (value.length() != 12 || header.vk_format != 0) {
+    raise Invalid("KTXglFormat requires 12 bytes and VK_FORMAT_UNDEFINED")
   }
-  if entries.get("KTXdxgiFormat__") is Some(value) && value.length() != 4 {
-    raise Invalid("invalid KTXdxgiFormat size")
+  if entries.get("KTXdxgiFormat__") is Some(value) &&
+    (value.length() != 4 || header.vk_format != 0) {
+    raise Invalid("KTXdxgiFormat__ requires 4 bytes and VK_FORMAT_UNDEFINED")
   }
-  if entries.get("KTXmetalPixelFormat") is Some(value) && value.length() != 4 {
-    raise Invalid("invalid KTXmetalPixelFormat size")
+  if entries.get("KTXmetalPixelFormat") is Some(value) &&
+    (value.length() != 4 || header.vk_format != 0) {
+    raise Invalid(
+      "KTXmetalPixelFormat requires 4 bytes and VK_FORMAT_UNDEFINED",
+    )
   }
   if entries.contains("KTXwriterScParams") && !entries.contains("KTXwriter") {
     raise Invalid("KTXwriterScParams requires KTXwriter")

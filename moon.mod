@@ -1,6 +1,6 @@
 name = "JQ-ai-nb/miprelay"
 
-version = "0.2.0"
+version = "0.3.0"
 
 description = "KTX2 texture I/O and budgeted mip streaming for MoonBit and WebGPU."
 

@@ -2,6 +2,7 @@ import {
   "JQ-ai-nb/miprelay/standard",
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
   "gaato/zstd",
   "gaato/deflate/zlib",
 }
