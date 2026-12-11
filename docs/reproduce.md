@@ -32,6 +32,32 @@ node tools/miprelay.mjs batch-standard fixtures/array-cube.ktx2 picked.bin 1:1:4
 
 这三项都选择 mip 1、索引为 1 的立方体，依次取 4、3、4 号面。每个面 16 字节。3 号面和 4 号面在文件中相邻，程序读取 268 字节元数据后只需读取一个 32 字节区间，然后按给定顺序写出 48 字节。输出是紧密拼接的原始面数据。对照时，用 `extract-standard` 分别提取这两个面，按 4、3、4 的顺序拼接即可逐字节比较。非相邻图层及 64 位文件位置可用 `python tools/test-cli-ranges.py` 复核。
 
+## 运行源码版的资产处理用例
+
+在仓库根目录执行。验证脚本在临时目录自备图像，可重复运行。加上 `--ktx /path/to/ktx` 还会用 Khronos 工具验证产物并逐字节比对基础层。
+
+```sh
+moon update
+moon build --release --target js --deny-warn
+python tools/test-asset-pipeline.py
+```
+
+| 用法 | 实测结果 |
+| --- | --- |
+| 从美术资产生成缩略层 | `make-mips` 从 5×3 RGBA8 生成 5×3、2×1、1×1 三层。另一个黑白各半样本的 1×1 结果在 sRGB 模式为 188，在 linear 模式为 128。两者的 alpha 都为 255 |
+| 只读取图集中的图标 | 测试在 5×3 基础层选中左上角坐标 (1,1)、大小 2×2 的区域，索引之后只读两段、每段 8 字节，输出与原图对应的四个像素逐字节相同 |
+| 从压缩文件取多项 | 将同一资产转为 ZLIB 后，选取第 2、0、2 级。只读两个压缩区间，合计解压 64 字节，中间的第 1 级未读取；输出保留重复项和原顺序 |
+
+要改用自己的文件，可使用以下三个命令。输入 `my.rgba` 须为紧密排列的 5×3 RGBA8 原始像素，输出请使用新文件名。
+
+```sh
+node tools/miprelay.mjs make-mips my.rgba 5 3 srgb atlas.ktx2
+node tools/miprelay.mjs region-standard atlas.ktx2 0 0 0 0 1 1 2 2 tile.rgba
+node tools/miprelay.mjs batch-standard atlas.ktx2 parts.bin 2:0:0:0 0:0:0:0 2:0:0:0
+```
+
+GPU 使用者可在配有 WebGPU 的 Chromium 环境执行 `node tools/test-browser.mjs`。其中的回读用例用 1,284 字节的暂存缓冲上传两张 3×3 的 R8 图像，在 GPU 上独立替换第二层的一行，再将数据读回并核对全部 18 个字节。
+
 ## 观察预算对真实下载的影响
 
 本段使用包含“按预算加载一批”按钮的源码版本。在该工作目录执行以下命令，需要 Node.js 22+ 和支持 WebGPU 的 Chromium。

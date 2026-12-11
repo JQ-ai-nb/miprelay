@@ -20,6 +20,14 @@ MoonBit 接口每次最多接受 65,536 项。CLI 每次接受 1 至 4,096 项�
 
 ## 写出与兼容
 
+从 0.5.0 起，`transform.plan_selections` 对 Raw、Zstd 和 ZLIB 都提供批量读取。传输预算统计所取区间，解压预算统计不同压缩 mip 解开后的总字节数，输出预算包含调用方重复选择的片段。CLI 对三项分别限制为 64 MiB。三项预算均不包含解析器元数据与编解码器的内部工作空间。远程使用者可逐次获取下一个所需区间，验证响应再推进游标。
+
+图集矩形使用文件中存储的纹素坐标，不自动应用朝向或 swizzle。未超压缩的单平面纹理可做精确区域读取，块格式需要对齐，右边和下边可到达不满整块的 mip 边缘。PVRTC、未知布局与超压缩层不会走该路径。
+
+缩略层生成器接受直通 alpha 的 RGBA8。选择 sRGB 时先还原线性光，按像素与目标像素的重叠面积、alpha 权重过滤，再编码输出。奇数尺寸会保留边缘贡献。各层、各立方体面独立过滤，没有跨面接缝修正，也没有为法线贴图重新归一化。[sRGB 传递函数](https://www.w3.org/TR/css-color-4/#predefined-sRGB)
+
+紧密的像素行可直接交给 `GPUQueue.writeTexture`。使用 `copyBufferToTexture` 或 `copyTextureToBuffer` 时，`Format::staging_layout` 计算对齐至 256 字节的行距，最后一行只计有效数据，并将实际分配长度再对齐至 4 字节。读取和打包的起点均为传入视图的零偏移。[WebGPU 缓冲区与纹理拷贝](https://www.w3.org/TR/webgpu/#abstract-opdef-validating-gputexelcopybufferinfo)
+
 重打包把选中区间的第一层变成基准层，重算索引和对齐，并保留色彩描述、朝向和应用元数据。输出每层可以直接写出，或单独做带校验和的 Zstd 压缩。GPU 压缩纹素块保留原始字节。RGBA8 入口接受上游提供的连续像素数据和已生成的 mip 层。
 
 通用离线变换在逐级解压预算内重算 mip 索引、写入新的超压缩方式与对齐。上述上传布局面向设备支持的单平面二维 GPU 格式。离线工具另有第 4 版容器处理接口，覆盖 1D、3D、ZLIB、ETC1S 与 UASTC LDR，并可按层、面和深度块取数据。ETC1S 裁剪时重写 SGD 描述索引。 [兼容矩阵](ktx2-conformance.md)

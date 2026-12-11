@@ -129,24 +129,10 @@ pub fn standard_plan_raw_reads(
   words : FixedArray[UInt32],
   cap : Int32,
 ) -> String {
-  if words.length() % 4 != 0 || words.length() > 4 * 4096 || cap <= 0 {
-    abort("Invalid selection array or read limit")
+  if cap <= 0 {
+    abort("Invalid read limit")
   }
-  let selections : Array[@standard.SubresourceKey] = Array::makei(
-    words.length() / 4,
-    i => {
-      let at = 4 * i
-      if words[at] > 0x7fff_ffffU {
-        abort("Mip index exceeds Int32")
-      }
-      {
-        mip: words[at].reinterpret_as_int(),
-        layer: words[at + 1],
-        face: words[at + 2],
-        depth_block: words[at + 3],
-      }
-    },
-  )
+  let selections = selection_keys(words)
   let plan = texture.plan_raw_reads(
     selections,
     max_request_bytes=cap.to_uint64(),

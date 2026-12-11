@@ -108,47 +108,35 @@ function extractBlocks(fd, texture, info, level, layer, face, depth) {
 const batchSelectionLimit = 4096;
 
 function extractBatch(fd, texture, info, [output, ...keys]) {
-  if (info.supercompressionScheme !== 0) {
-    throw new Error("batch-standard requires a KTX2 without supercompression; use extract-standard for a compressed input");
-  }
   const words = new Uint32Array(keys.length * 4);
   for (const [i, key] of keys.entries()) {
     const parts = key.split(":");
     if (parts.length !== 4) throw new Error("Expected MIP:LAYER:FACE:DEPTH_BLOCK");
     words.set([natural(parts[0]), ...parts.slice(1).map(uint32Index)], i * 4);
   }
-  const plan = JSON.parse(mip.standard_plan_raw_reads(texture, words, decodedLimit));
-  // Validate the entire result size (including duplicates) before any payload
-  // read or file creation. A single request buffer is live alongside the output.
-  let total = 0n;
-  const copies = plan.requests.map(() => []);
-  const slices = plan.slices.map((slice, i) => {
-    const start = total;
-    const length = BigInt(slice.length);
-    total += length;
-    if (total > BigInt(decodedLimit)) throw new Error("Batch output exceeds 64 MiB");
-    copies[slice.request].push({
-      source: Number(slice.offset), size: Number(length), dest: Number(start),
-    });
-    return { key: keys[i], offset: Number(start), length: Number(length) };
-  });
-  const data = Buffer.alloc(Number(total));
-  let fetchedBytes = 0;
-  for (const [i, span] of plan.requests.entries()) {
-    const bytes = readAt(fd,
-      { offset: BigInt(span.offset), length: BigInt(span.length) }, decodedLimit);
-    for (const { source, size, dest } of copies[i]) {
-      if (bytes.copy(data, dest, source, source + size) !== size) {
-        throw new Error("Planned slice exceeds its fetched range or output");
-      }
-    }
-    fetchedBytes += bytes.length;
+  const plan = mip.selection_plan(texture, words, decodedLimit);
+  const summary = JSON.parse(mip.selection_summary(plan, keys.length));
+  const bytes = mip.selection_read(plan, (offset, length) =>
+    readAt(fd, { offset: BigInt(offset), length: BigInt(length) }, decodedLimit));
+  writeFileSync(output, bytes, { flag: "wx" });
+  console.log(JSON.stringify({ ...summary, prefixBytes: info.prefixBytes,
+    slices: summary.slices.map((slice, i) => ({ key: keys[i], ...slice })) }));
+}
+
+function extractRegion(fd, texture, info, args) {
+  const [level, layer, face, depth, x, y, width, height, output] = args;
+  const { ranges, bytes, rowBytes, blockRows } = JSON.parse(mip.region_plan(
+    texture, natural(level), ...[layer, face, depth, x, y, width, height].map(uint32Index)));
+  const out = Buffer.alloc(bytes);
+  let cursor = 0;
+  for (const { offset, length } of ranges) {
+    const payload = readAt(fd, { offset: BigInt(offset), length: BigInt(length) }, decodedLimit);
+    if (payload.copy(out, cursor) !== length) throw new Error("Region exceeds output layout");
+    cursor += length;
   }
-  writeFileSync(output, data, { flag: "wx" });
-  console.log(JSON.stringify({
-    bytes: data.length, fetchedBytes, requests: plan.requests.length,
-    prefixBytes: info.prefixBytes, slices,
-  }));
+  if (cursor !== bytes) throw new Error("Incomplete region read");
+  writeFileSync(output, out, { flag: "wx" });
+  console.log(JSON.stringify({ bytes, rowBytes, blockRows, requests: ranges.length, prefixBytes: info.prefixBytes }));
 }
 
 const arities = {
@@ -156,6 +144,7 @@ const arities = {
   "validate-standard": [0],
   "rewrite-standard": [1, 3],
   "level-standard": [2],
+  "region-standard": [9],
   "extract-standard": [5, 7],
   "transcode-standard": [2],
   "compress-standard": [3],
@@ -172,6 +161,7 @@ export function runStandard(args) {
       "node tools/miprelay.mjs inspect-standard INPUT",
       "node tools/miprelay.mjs validate-standard INPUT",
       "node tools/miprelay.mjs rewrite-standard INPUT OUTPUT [FIRST COUNT]",
+      "node tools/miprelay.mjs region-standard INPUT MIP LAYER FACE DEPTH_BLOCK X Y WIDTH HEIGHT OUTPUT.bin",
       "node tools/miprelay.mjs level-standard INPUT MIP OUTPUT.bin",
       "node tools/miprelay.mjs extract-standard INPUT MIP LAYER FACE DEPTH OUTPUT.bin [--target TARGET]",
       "node tools/miprelay.mjs batch-standard INPUT OUTPUT.bin MIP:LAYER:FACE:DEPTH_BLOCK [...] (1 to 4096 selections)",
@@ -187,6 +177,7 @@ export function runStandard(args) {
     const stat = fstatSync(fd, { bigint: true });
     if (!stat.isFile()) throw new Error("Input must be a regular file");
     const { texture, info } = readStandard(fd, stat.size);
+    if (action === "region-standard") return extractRegion(fd, texture, info, rest);
     if (action === "batch-standard") return extractBatch(fd, texture, info, rest);
     if (action === "inspect-standard") {
       console.log(JSON.stringify(info, null, 2));

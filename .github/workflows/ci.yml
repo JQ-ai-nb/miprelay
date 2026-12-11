@@ -50,4 +50,5 @@ jobs:
           python3 tools/test-standards.py --ktx "$ktx"
           python3 tools/test-pvrtc.py --ktx "$ktx"
           python3 tools/test-cli-ranges.py --ktx "$ktx"
+          python3 tools/test-asset-pipeline.py --ktx "$ktx"
           MIPRELAY_KTX="$ktx" node tools/test-range-large.mjs

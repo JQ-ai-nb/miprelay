@@ -94,12 +94,17 @@ def verify_batch(temp, ktx, source, trace, start, probes, edge, count):
         file.write(header)
         file.truncate(len(header) + width * 4)
     failed = invoke("batch-standard", wide, absent, "0:0:0:0", "0:0:0:0", preload=trace)
-    assert failed.returncode != 0 and "Batch output exceeds" in failed.stderr, failed.stderr
+    assert failed.returncode != 0 and "output budget" in failed.stderr, failed.stderr
     assert not absent.exists()
     assert json.loads(failed.stderr.strip().splitlines()[-1]) == [["0", 80], ["80", len(header) - 80]]
 
-    failed = invoke("batch-standard", ROOT / "fixtures/preview-zstd.ktx2", absent, "0:0:0:0")
-    assert failed.returncode != 0 and "without supercompression" in failed.stderr and not absent.exists()
+    compressed = ROOT / "fixtures/preview-zstd.ktx2"
+    repeated = temp / "two-tail-images.bin"
+    twice = invoke("batch-standard", compressed, repeated, "8:0:0:0", "8:0:0:0")
+    assert twice.returncode == 0, twice.stderr
+    summary = json.loads(twice.stdout)
+    assert (summary["bytes"], summary["requests"], summary["decodedBytes"]) == (8, 1, 4)
+    assert repeated.read_bytes() == bytes([32, 48, 40, 255]) * 2
     print("Sparse batch: five requested images, 40 output bytes, exactly three payload reads / "
           "32 bytes; invalid selections, duplicate-amplified byte cap and overwrite checked")
 

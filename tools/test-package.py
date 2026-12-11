@@ -13,12 +13,15 @@ MODULE = "JQ-ai-nb/miprelay"
 EXPECTED = "MipRelay: read one ZLIB mip and verified the 1x1 Raw thumbnail (4 bytes)"
 CHECK = "Consumer: 3x2 two-layer RGBA8 -> ZLIB -> cropped Zstd, both layers match"
 SPARSE_CHECK = "Consumer: three selections, one raw file read, original layer order preserved"
+ASSET_CHECK = "Consumer: generated two thumbnails, read one compressed frame, staged a 2x2 atlas tile"
 
 
-def consumer_manifest(*, with_transform):
+def consumer_manifest(*, with_transform, with_mipmap=False):
     imports = [MODULE, f"{MODULE}/standard", "moonbitlang/core/debug"]
     if with_transform:
         imports.append(f"{MODULE}/transform")
+    if with_mipmap:
+        imports.append(f"{MODULE}/mipmap")
     return 'import {\n' + ''.join(f'  "{name}",\n' for name in imports) + '}\npkgtype(kind: "executable")\n'
 
 
@@ -78,6 +81,57 @@ fn verify() -> Unit raise {
 fn main {
   verify() catch { err => abort(@debug.to_string(err)) }
   println("Consumer: three selections, one raw file read, original layer order preserved")
+}
+"""
+
+
+ASSET_SOURCE = r"""
+fn verify() -> Unit raise {
+  // Two 3x2 planes with hand-computed averages. Transparent blue contributes
+  // zero color, while each of three fully opaque colors has equal weight.
+  let a = b"\xff\x00\x00\xff\x00\x00\xff\x00\xff\x00\x00\xff"
+  let b = b"\x00\xff\x00\xff\x00\x00\xff\xff\xff\xff\xff\xff"
+  let chain = @mipmap.generate_rgba8(3, 2, a+a+b+b, planes=2, byte_limit=56)
+  assert_eq(chain.length(), 2)
+  assert_eq(chain[1], b"\xff\x00\x00\xaa\x55\xaa\xaa\xff")
+  let raw = @miprelay.write_rgba8(3, 2, chain, array_layers=2)
+  let atlas = @standard.open_bytes(raw)
+  let tile = atlas.plan_raw_region(
+    { mip: 0, layer: 1U, face: 0U, depth_block: 0U },
+    { x: 1U, y: 0U, width: 2U, height: 2U },
+  )
+  assert_eq(tile.requests.length(), 2)
+  assert_eq(tile.output_bytes, 16UL)
+  let mut pixels = b""
+  for span in tile.requests {
+    let at = span.offset.to_int()
+    pixels = pixels + raw[at:at + span.length.to_int()].to_owned()
+  }
+  let row = b"\x00\x00\xff\xff\xff\xff\xff\xff"
+  assert_eq(pixels, row + row)
+  let layout = @miprelay.lookup_format(37).staging_layout(2, 2)
+  let mapped = layout.pack(pixels)
+  assert_eq(layout.bytes_per_row, 256)
+  assert_eq(mapped[256:264].to_owned(), row)
+  assert_eq(layout.unpack(mapped), pixels)
+  let encoded = @transform.rebuild(raw, encoding=Zlib(6))
+  let archive = @standard.open_bytes(encoded)
+  let left : @standard.SubresourceKey = { mip: 1, layer: 0U, face: 0U, depth_block: 0U }
+  let right : @standard.SubresourceKey = { mip: 1, layer: 1U, face: 0U, depth_block: 0U }
+  let selection = @transform.plan_selections(archive, [right, left, right], decoded_limit=8, output_limit=12)
+  let mut reads = 0
+  let result = selection.execute(span => {
+    reads += 1
+    assert_eq(span, archive.level(1).span)
+    let at = span.offset.to_int()
+    encoded[at:at + span.length.to_int()].to_owned()
+  })
+  assert_eq(reads, 1)
+  assert_eq(result, b"\x55\xaa\xaa\xff\xff\x00\x00\xaa\x55\xaa\xaa\xff")
+}
+fn main {
+  verify() catch { err => abort(@debug.to_string(err)) }
+  println("Consumer: generated two thumbnails, read one compressed frame, staged a 2x2 atlas tile")
 }
 """
 
@@ -169,10 +223,16 @@ def main():
         (consumer / "moon.pkg").write_text(consumer_manifest(with_transform=True), encoding="utf-8")
         (consumer / "main.mbt").write_text(SOURCE, encoding="utf-8")
         run_consumer(consumer, CHECK)
-        if tuple(int(part) for part in version.split(".")) >= (0, 4, 0):
+        version_tuple = tuple(int(part) for part in version.split("."))
+        if version_tuple >= (0, 4, 0):
             (consumer / "moon.pkg").write_text(consumer_manifest(with_transform=False), encoding="utf-8")
             (consumer / "main.mbt").write_text(SPARSE_SOURCE, encoding="utf-8")
             run_consumer(consumer, SPARSE_CHECK)
+        if version_tuple >= (0, 5, 0):
+            (consumer / "moon.pkg").write_text(
+                consumer_manifest(with_transform=True, with_mipmap=True), encoding="utf-8")
+            (consumer / "main.mbt").write_text(ASSET_SOURCE, encoding="utf-8")
+            run_consumer(consumer, ASSET_CHECK)
         if registry:
             path = consumer / ".mooncakes" / "JQ-ai-nb" / "miprelay" / "moon.mod"
             if not path.is_file() or version_of(path) != version:

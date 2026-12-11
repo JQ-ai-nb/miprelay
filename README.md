@@ -6,7 +6,7 @@ MoonBit 核心负责格式解析、64 位文件区间、纹素块布局、调度
 
 ## 从公开包开始
 
-[Mooncakes 0.3.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.3.0) 已发布，可用于 KTX2 读写、单个子资源提取与渐进加载。GitHub 源码版 0.4.0 另提供批量子资源读取。要试用批量接口，请使用仓库源码。[复现指南](docs/reproduce.md)分别列出了公开包安装、批量提取和浏览器验证步骤。
+[Mooncakes 0.3.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.3.0) 已发布，可用于 KTX2 读写、单个子资源提取与渐进加载。GitHub 源码版 **0.5.0** 另提供 RGBA8 缩略层生成、图集区域读取、压缩纹理批量提取及 WebGPU 缓冲区传输。试用这些接口请从源码构建。[复现指南](docs/reproduce.md)列出了公开包安装、命令行用例和真实浏览器验证步骤。
 
 ## KTX 2.0 容器兼容
 
@@ -57,7 +57,8 @@ python tools/test-interop.py --ktx ktx
 ## 库接口
 
 - 容器接口 `JQ-ai-nb/miprelay/standard` 负责 64 位 mip 索引、DFD、SGD 和子资源区间。变换接口 `JQ-ai-nb/miprelay/transform` 负责有界的逐层解压、mip 裁剪以及 Raw／Zstd／ZLIB 转换。
-- 源码版的 `Container::plan_raw_reads` 为选定的层、面和深度块生成精确的文件读取区间。命令行 `batch-standard` 使用同一接口，并返回各片段在输出文件中的偏移和长度。[批量提取示例](docs/reproduce.md#从立方体数组按指定顺序取面)
+- `plan_raw_region` 可以选中一张图集里的矩形。命令行 `batch-standard` 读取未超压缩纹理时走精确区间；遇到 Zstd 或 ZLIB 时按选中的 mip 读取，同一层只解压一次。[批量提取示例](docs/reproduce.md#从立方体数组按指定顺序取面)
+- `JQ-ai-nb/miprelay/mipmap` 可从原始 RGBA8 生成完整缩略层链，也能逐级输出。`Format::staging_layout` 可把紧密排列的纹素块转换为 WebGPU 命令编码器的带行填充数据，并从 GPU 回读结果中去除填充。[运行资产处理用例](docs/reproduce.md#运行源码版的资产处理用例)
 - `read_header` 和 `open_prefix` 允许调用方先读取固定头，再按需补读元数据。`open_bytes` 用于完整字节源。
 - `Texture::plan_batch` 优先选择小 mip，同时限制传输字节数、解压字节数和单次请求大小。`Texture::image_in_file` 为未超压缩的数组层和立方体面提供单独文件区间。
 - `Texture::decode_level` 对 Zstd 帧设置窗口与输出上限，`webgpu_texture` 和 `webgpu_copy` 提供设备特性检查、复制行距和物理块尺寸。

@@ -21,6 +21,25 @@ function openTexture(fd, size) {
 
 function main(args) {
   if (args[0]?.endsWith("-standard")) return runStandard(args);
+  if (args[0] === "make-mips") {
+    if (args.length !== 6 || !["srgb", "linear"].includes(args[4])) {
+      throw new Error("Use make-mips RAW_RGBA8 WIDTH HEIGHT linear|srgb OUTPUT.ktx2");
+    }
+    const [, input, w, h, space, output] = args;
+    const width = natural(w), height = natural(h);
+    const expected = BigInt(width) * BigInt(height) * 4n;
+    if (!expected || expected > BigInt(payloadLimit)) throw new Error("Invalid RGBA dimensions or base exceeds 64 MiB");
+    const fd = openSync(input, "r");
+    try {
+      const st = fstatSync(fd, { bigint: true });
+      if (!st.isFile() || st.size !== expected) throw new Error("Expected tightly packed RGBA8 input of WIDTH × HEIGHT × 4 bytes");
+      const src = readAt(fd, {offset: 0n, length: expected}, payloadLimit);
+      const result = mip.make_mips_rgba8(width, height, src, space === "srgb");
+      writeFileSync(output, result, {flag: "wx"});
+      console.log(JSON.stringify({ bytes: result.length, width, height, space }));
+    } finally { closeSync(fd); }
+    return;
+  }
   const [command, path, ...opts] = args;
   if (!path || !(
     (command === "inspect" && opts.length === 0) ||
@@ -29,6 +48,7 @@ function main(args) {
   )) {
     throw new Error([
       "node tools/miprelay.mjs inspect INPUT.ktx2",
+      "node tools/miprelay.mjs make-mips RAW_RGBA8 WIDTH HEIGHT linear|srgb OUTPUT.ktx2",
       "node tools/miprelay.mjs face INPUT.ktx2 MIP LAYER FACE OUTPUT.bin",
       "node tools/miprelay.mjs repack INPUT.ktx2 FIRST COUNT raw|zstd OUTPUT.ktx2",
     ].join("\n"));
