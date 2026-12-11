@@ -1,24 +1,24 @@
 # MipRelay 复现指南
 
-## 安装已经发布的 0.3.0
+## 从公开注册表验证 0.5.0
 
-准备 MoonBit 1.0 RC1 或兼容版本、Python 3、Git 和网络。在空目录运行以下命令。本段固定到 [0.3.0 发布提交](https://github.com/JQ-ai-nb/miprelay/tree/dadca6323ab019bd70f59c06cad84ebd7f536079)。
+准备 MoonBit 1.0 RC1 或兼容版本、Python 3、Git 和网络。已有仓库时，在根目录执行最后一行即可。要从头复核，可在空目录按顺序运行，固定到 [0.5.0 的发布源码](https://github.com/JQ-ai-nb/miprelay/tree/9981c8eca44228e877a673a8a1dc9b51fec5719a)。
 
 ```sh
 git clone https://github.com/JQ-ai-nb/miprelay.git miprelay-release
 cd miprelay-release
-git checkout --detach dadca6323ab019bd70f59c06cad84ebd7f536079
-python tools/test-package.py --registry
+git checkout --detach 9981c8eca44228e877a673a8a1dc9b51fec5719a
+python tools/test-package.py --registry --registry-version 0.5.0
 ```
 
-验证程序创建独立 MoonBit 模块，从公开注册表解析 [JQ-ai-nb/miprelay@0.3.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.3.0)，然后输入自备的 3 × 2 双层 RGBA8 纹理，执行 ZLIB 编码、裁剪 mip、Zstd 编码。只有两个图层的字节都正确才会显示以下结果。
+验证程序在临时目录创建独立模块，从公开注册表安装 [JQ-ai-nb/miprelay@0.5.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.5.0)。它用自备像素检查双层纹理的 ZLIB／Zstd 转换、重复选择时的输出顺序、缩略图字节和 2×2 图集区域的 GPU 暂存布局。成功时末尾会显示以下两行。
 
 ```text
-Consumer: 3x2 two-layer RGBA8 -> ZLIB -> cropped Zstd, both layers match
-Verified JQ-ai-nb/miprelay@0.3.0 from the public registry
+Consumer: generated two thumbnails, read one compressed frame, staged a 2x2 atlas tile
+Verified JQ-ai-nb/miprelay@0.5.0 from the public registry
 ```
 
-[该提交的公开 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/48734496700) 在 JS、Wasm、Wasm-GC 和 Linux native 上各通过 31 项测试。发布 ZIP 的 SHA-256 为 `660bdb4ad6042f54f6654288ebfbcc058d224ebf3d74ed7e991c8a534ca3e159`。
+[发布提交的 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/48739613977) 在 JS、Wasm、Wasm-GC 和 Linux native 上各通过 63/63 项测试。[公开包安装验证](https://github.com/JQ-ai-nb/miprelay/actions/runs/48764990968) 在 Windows、Linux 和 macOS 三个宿主上分别用 Wasm-GC 运行独立工程。公开 ZIP 的 SHA-256 为 `238eb4ffb72027a1e4cdf5480959a415d19ba5b9a4458581bf9858a6a15261cf`。
 
 ## 从立方体数组按指定顺序取面
 
@@ -60,6 +60,8 @@ GPU 使用者可在配有 WebGPU 的 Chromium 环境执行 `node tools/test-brow
 
 ## 观察预算对真实下载的影响
 
+[观看 30 秒 Chromium 实录（MP4）](media/miprelay-0.5.0-budget.mp4)。视频在本地运行仓库的 Zstd 样例，屏幕上的请求计数只统计每次点击后向纹理文件发出的 HTTP Range 请求，首屏已读取的字节另外显示。下表给出复现时可以逐项核对的结果。
+
 本段使用包含“按预算加载一批”按钮的源码版本。在该工作目录执行以下命令，需要 Node.js 22+ 和支持 WebGPU 的 Chromium。
 
 ```sh
@@ -76,11 +78,15 @@ node tools/serve.mjs 8080
 | 2,414 | 4,095 | 读 0 个区间，仍显示 16 × 16 |
 | 2,414 | 4,096 | 读 1 个区间，传输 2,414 字节，解压后 4,096 字节，显示 32 × 32 |
 
-还可以在开发者工具的网络面板查看实际的 `Range` 请求。点击“加载完整分辨率”即可补齐 mip 0。这里的字节数取决于本仓库的样例。整批额度和单 mip 缓冲上限的语义见[设计说明](design.md)。
+在开发者工具的网络面板中筛选 `preview-zstd.ktx2`。第三次点击应出现 `Range: bytes=1279-3692`，服务器返回 HTTP 206。此时连同首屏共读取 3,693 字节。点击“加载完整分辨率”即可补齐 mip 0。这里的字节数取决于本仓库的样例。整批额度和单 mip 缓冲上限的语义见[设计说明](design.md)。
 
 ## 复核容器和渲染结果
 
 - 运行 `moon test --target wasm-gc --deny-warn`。当前源码还会用带填充间隙的 R8 纹理检查分段读取，用尺寸不规则的双层体纹理检查裁剪后每一层和深度切片的字节。可切换 `js`、`wasm`、`native` 目标，native 需要该平台支持的 C 工具链。
 - 如已安装 Khronos KTX-Software 4.4.2 并完成前面的 JS 构建，运行 `python tools/test-standards.py --ktx ktx`，可复查 17 类输入的容器及重组结果。Basis 像素转码的外部依赖和 PVRTC1 小尺寸验证限制见[兼容矩阵](ktx2-conformance.md)。
 - 如已安装 Playwright 及支持 WebGPU、BC3 的 Chromium，运行 `node tools/test-browser.mjs`。浏览器用例观察实际网络请求，并抽取屏幕上的像素与样例纹素换算的颜色逐点比较。
-- [公开包复验工作流](../.github/workflows/registry-consumer.yml)在 Linux、macOS、Windows 上分别创建新的匿名 MoonBit 环境，安装手动指定的公开版本（默认 0.3.0），用 Wasm-GC 运行独立消费工程。该工作流只读，没有发布步骤。
+- [公开包复验工作流](../.github/workflows/registry-consumer.yml)在 Linux、macOS、Windows 上分别创建新的匿名 MoonBit 环境，默认安装 0.5.0，并用 Wasm-GC 运行独立消费工程。需要比较历史版本时可以修改版本输入。该工作流只读，没有发布步骤。
+
+## 历史版本
+
+[0.3.0 的发布源码与当时的验证记录](https://github.com/JQ-ai-nb/miprelay/tree/dadca6323ab019bd70f59c06cad84ebd7f536079)仍可查阅。[0.3.0 三平台安装结果](https://github.com/JQ-ai-nb/miprelay/actions/runs/48737799100)

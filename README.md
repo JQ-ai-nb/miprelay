@@ -4,9 +4,17 @@ MipRelay 是面向 MoonBit 和 WebGPU 的 KTX2 纹理读写与渐进加载库。
 
 MoonBit 核心负责格式解析、64 位文件区间、纹素块布局、调度、解压及写出。Node 示例接入本地文件，浏览器示例接入 HTTP Range 和 WebGPU。库与示例通过 Khronos 工具生成的 KTX2 文件互通。
 
-## 从公开包开始
+## 安装与验证 0.5.0
 
-[Mooncakes 0.3.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.3.0) 已发布，可用于 KTX2 读写、单个子资源提取与渐进加载。GitHub 源码版 **0.5.0** 另提供 RGBA8 缩略层生成、图集区域读取、压缩纹理批量提取及 WebGPU 缓冲区传输。试用这些接口请从源码构建。[复现指南](docs/reproduce.md)列出了公开包安装、命令行用例和真实浏览器验证步骤。
+[Mooncakes 0.5.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.5.0) 已发布。公开包包含 RGBA8 缩略层生成、图集矩形读取、压缩纹理批量提取及 WebGPU 缓冲区传输接口。在下游工程的 `moon.mod` 依赖中加入 `"JQ-ai-nb/miprelay@0.5.0"` 即可使用。
+
+如要验证安装，在本仓库根目录运行以下命令。脚本创建独立的 MoonBit 工程，从公开注册表安装指定版本，检查双层纹理的裁剪、缩略图像素和图集区域的字节。
+
+```sh
+python tools/test-package.py --registry --registry-version 0.5.0
+```
+
+[三平台匿名安装结果](https://github.com/JQ-ai-nb/miprelay/actions/runs/48764990968) · [发布源码与四目标 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/48739613977) · [完整复现指南](docs/reproduce.md) · [30 秒渐进加载实录（MP4）](docs/media/miprelay-0.5.0-budget.mp4)
 
 ## KTX 2.0 容器兼容
 
@@ -35,7 +43,7 @@ moon run src/asset-demo --target wasm-gc --deny-warn
 
 示例写入 RGBA8、重新封装为 ZLIB，再按索引读取一个 mip 并输出对应的 Raw 缩略纹理。通过 [示例源码](src/asset-demo/main.mbt) 可查看如何导入公开 API。CI 也会解开发布包，在另一个独立模块中运行同一个示例。
 
-验证本地发行包可运行 `python tools/test-package.py`。脚本会创建一个独立工程，核对双层纹理编解码、mip 裁剪和批量读取的字节与顺序。运行 `python tools/test-package.py --registry --registry-version 0.3.0` 可单独复核已发布版本的接口。
+修改源码后可运行 `python tools/test-package.py`，检查本地打包产物。要复核评委或用户实际下载的包，请使用上文带 `--registry` 的命令。
 
 ## 三个可复现的用法
 
