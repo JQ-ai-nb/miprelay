@@ -224,6 +224,45 @@ try {
   assert.deepEqual(retry.wire.slice(1, 3), retry.wire.slice(3, 5));
   console.log("interrupted batch: preview cursor unchanged, retry fetched and uploaded both mips");
 
+  const staging = await page.evaluate(async () => {
+    const api = await import("/_build/js/release/build/bridge/bridge.js");
+    const device = await (await navigator.gpu.requestAdapter()).requestDevice();
+    device.pushErrorScope("validation");
+    const layout = api.staging_layout(9, 3, 3, 2, 1284);
+    const { bytesPerRow, rowsPerImage, size } = JSON.parse(api.staging_info(layout));
+    const source = Uint8Array.from({ length: 18 }, (_, i) => i * 9 + 1);
+    const packed = api.staging_pack(layout, source);
+    const upload = device.createBuffer({ size, usage: GPUBufferUsage.COPY_SRC, mappedAtCreation: true });
+    const readback = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const texture = device.createTexture({ size: [3,3,2], format: "r8unorm",
+      usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
+    try {
+      new Uint8Array(upload.getMappedRange()).set(packed);
+      upload.unmap();
+      const send = device.createCommandEncoder();
+      send.copyBufferToTexture({buffer: upload, bytesPerRow, rowsPerImage}, {texture}, [3,3,2]);
+      device.queue.submit([send.finish()]);
+      // Change the middle row of layer 1 on the GPU via an independent, tight copy.
+      device.queue.writeTexture({ texture, origin: [0,1,1] }, Uint8Array.of(201,202,203), {}, [3,1,1]);
+      const receive = device.createCommandEncoder();
+      receive.copyTextureToBuffer({texture}, {buffer: readback, bytesPerRow, rowsPerImage}, [3,3,2]);
+      device.queue.submit([receive.finish()]);
+      await readback.mapAsync(GPUMapMode.READ);
+      const result = api.staging_unpack(layout, new Uint8Array(readback.getMappedRange()));
+      const actual = Array.from(result);
+      readback.unmap();
+      const error = await device.popErrorScope();
+      if (error) throw new Error(error.message);
+      return { actual, bytesPerRow, rowsPerImage, size };
+    } finally {
+      upload.destroy(); readback.destroy(); texture.destroy(); device.destroy();
+    }
+  });
+  const expectedStaging = Array.from({length: 18}, (_, i) => i * 9 + 1);
+  expectedStaging.splice(12, 3, 201, 202, 203);
+  assert.deepEqual(staging, { actual: expectedStaging, bytesPerRow: 256, rowsPerImage: 3, size: 1284 });
+  console.log("WebGPU staging: two R8 layers survived upload, GPU row replacement and readback");
+
   await page.route("**/fixtures/preview.ktx2", async route => {
     const request = route.request();
     if (request.headers()["if-match"]) {
