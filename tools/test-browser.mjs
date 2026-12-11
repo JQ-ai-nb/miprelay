@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const { chromium } = await import(process.env.MIPRELAY_PLAYWRIGHT || "playwright");
@@ -30,16 +31,50 @@ try {
     }, undefined, { timeout: 20000 });
     assert.equal(await status.getAttribute("data-error"), null, await status.textContent());
   }
-  async function capturePoint() {
-    const png = await page.locator("canvas").screenshot();
-    return page.evaluate(async data => {
+  // Keep the screenshot independent of WebGPU's own texture readback path.
+  // The PNG includes the CSS border. Convert each interior sample's pixel
+  // centre to a texture coordinate before comparing with the fixture recipe.
+  async function capturePixels() {
+    const canvas = page.locator("canvas");
+    const box = await canvas.evaluate(el => ({
+      x: el.clientLeft, y: el.clientTop, w: el.clientWidth, h: el.clientHeight,
+    }));
+    const png = await canvas.screenshot({ scale: "css" });
+    return page.evaluate(async ({ data, box }) => {
       const blob = new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type: "image/png" });
       const image = await createImageBitmap(blob);
-      const surface = new OffscreenCanvas(image.width, image.height);
-      const ctx = surface.getContext("2d");
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
       ctx.drawImage(image, 0, 0);
-      return [...ctx.getImageData(Math.floor(image.width * 0.35), Math.floor(image.height * 0.61), 1, 1).data];
-    }, png.toString("base64"));
+      image.close();
+      return [[0.113, 0.307], [0.238, 0.681], [0.358, 0.413], [0.548, 0.174],
+              [0.674, 0.927], [0.803, 0.584], [0.982, 0.367]].map(([u, v]) => {
+        const x = Math.floor(u * box.w), y = Math.floor(v * box.h);
+        return { u: (x + 0.5) / box.w, v: (y + 0.5) / box.h,
+          rgba: [...ctx.getImageData(box.x + x, box.y + y, 1, 1).data] };
+      });
+    }, { data: png.toString("base64"), box });
+  }
+
+  // The checked-in Raw and Zstd fixtures share the generator's RGBA8 UNORM
+  // gradient and checkerboard. The renderer uses nearest sampling and an
+  // sRGB canvas view. Allow two 8-bit steps for display conversion/rounding.
+  function expectedColor(u, v, side) {
+    const x = Math.floor(u * side), y = Math.floor(v * side);
+    const linear = [32 + Math.floor(192 * x / side), 48 + Math.floor(128 * y / side),
+      (Math.floor(16 * x / side) + Math.floor(16 * y / side)) % 2 ? 224 : 40];
+    const srgb = byte => {
+      const value = byte / 255;
+      return Math.round(255 * (value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055));
+    };
+    return [...linear.map(srgb), 255];
+  }
+
+  function checkFrame(points, side) {
+    for (const { u, v, rgba } of points) {
+      const expected = expectedColor(u, v, side);
+      assert.ok(expected.every((c, i) => Math.abs(c - rgba[i]) <= (i === 3 ? 0 : 2)),
+        `mip ${side}x${side} at (${u}, ${v}): sampled ${rgba}, expected ${expected}`);
+    }
   }
 
   for (const variant of ["rgba", "zstd"]) {
@@ -53,9 +88,10 @@ try {
     const preview = Number(await status.getAttribute("data-bytes"));
     const total = Number(await status.getAttribute("data-total"));
     const initialMip = Number(await status.getAttribute("data-mip"));
-    assert.ok(preview < total / 10 && initialMip > 0);
-    const pre = await capturePoint();
-    assert.ok(pre[0] > 80 && pre[1] > 80 && pre[3] === 255, String(pre));
+    assert.ok(preview < total / 10);
+    assert.equal(initialMip, 4);
+    const pre = await capturePixels();
+    checkFrame(pre, 16);
     await page.locator("#more").click();
     await page.waitForFunction(() => {
       const { mip, error } = document.querySelector("#status").dataset;
@@ -64,18 +100,66 @@ try {
     await waitForStatus();
     assert.equal(Number(await status.getAttribute("data-bytes")), total);
     assert.equal(rangeRequests, 4);
-    const full = await capturePoint();
-    assert.ok(full[0] > 80 && full[1] > 80 && full[3] === 255, String(full));
+    const full = await capturePixels();
+    checkFrame(full, 256);
+    assert.ok(full.some(({ rgba }, i) => rgba.some((c, j) => Math.abs(c - pre[i].rgba[j]) > 4)),
+      "the displayed image must gain detail when mip 0 is uploaded");
     console.log(variant + ": " + preview + "/" + total + " bytes, mip " + initialMip +
-      " before detail, " + rangeRequests + " HTTP ranges to full");
+      " before detail, " + rangeRequests + " HTTP ranges to full; 7 pixel probes matched at each resolution");
     page.off("request", route);
   }
+
+  // Test the exposed controls against the file's level index, independently
+  // of the viewer's summary and the MoonBit planner. Mip 3 follows mip 4.
+  await page.goto(endpoint + "/?texture=zstd");
+  await waitForStatus();
+  const source = await readFile(new URL("../fixtures/preview-zstd.ktx2", import.meta.url));
+  const entry = 80 + 3 * 24;
+  const offset = source.readBigUInt64LE(entry);
+  const wireSize = Number(source.readBigUInt64LE(entry + 8));
+  const decodedSize = Number(source.readBigUInt64LE(entry + 16));
+  assert.equal(decodedSize, 32 * 32 * 4);
+  const wireReads = [];
+  const trackRanges = request => {
+    if (request.url().endsWith("/preview-zstd.ktx2") && request.headers().range) {
+      wireReads.push(request.headers().range);
+    }
+  };
+  const summary = page.locator("#batch");
+  const displayedBytes = Number(await status.getAttribute("data-bytes"));
+  page.on("request", trackRanges);
+  async function tryBudget(wire, decoded) {
+    await page.locator("#wire").fill(String(wire));
+    await page.locator("#decoded").fill(String(decoded));
+    await page.locator("#step").click();
+    await page.waitForFunction(() => !document.querySelector("#step").disabled);
+  }
+  for (const [wire, decoded] of [[wireSize - 1, decodedSize], [wireSize, decodedSize - 1]]) {
+    await tryBudget(wire, decoded);
+    assert.equal(await summary.getAttribute("data-requests"), "0");
+    assert.equal(await summary.getAttribute("data-decoded"), "0");
+    assert.equal(await status.getAttribute("data-mip"), "4");
+    assert.equal(Number(await status.getAttribute("data-bytes")), displayedBytes);
+    assert.deepEqual(wireReads, []);
+    checkFrame(await capturePixels(), 16);
+  }
+  await tryBudget(wireSize, decodedSize);
+  assert.deepEqual(wireReads, [`bytes=${offset}-${offset + BigInt(wireSize) - 1n}`]);
+  assert.equal(await summary.getAttribute("data-requests"), "1");
+  assert.equal(Number(await summary.getAttribute("data-wire")), wireSize);
+  assert.equal(Number(await summary.getAttribute("data-decoded")), decodedSize);
+  assert.equal(Number(await status.getAttribute("data-bytes")), displayedBytes + wireSize);
+  assert.equal(await status.getAttribute("data-mip"), "3");
+  checkFrame(await capturePixels(), 32);
+  page.off("request", trackRanges);
+  console.log(`Interactive Zstd budget: one byte short on either budget caused zero requests; ${wireSize} wire / ${decodedSize} decoded bytes displayed mip 3`);
 
   await page.goto(endpoint + "/?texture=bc3");
   await waitForStatus();
   assert.equal(await status.getAttribute("data-mip"), "0");
-  const bcPixel = await capturePoint();
-  assert.ok(bcPixel[0] > 230 && bcPixel[1] < 25 && bcPixel[2] < 25, String(bcPixel));
+  for (const { rgba } of await capturePixels()) {
+    assert.ok(rgba[0] > 230 && rgba[1] < 25 && rgba[2] < 25 && rgba[3] === 255, String(rgba));
+  }
   console.log("BC3: all mips uploaded; red sampled from GPU output");
 
   // A small per-level cap exercises the same boundary as the default 64 MiB

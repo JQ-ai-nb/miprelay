@@ -13,7 +13,12 @@
   button { padding: .5rem .8rem; border: 1px solid #54a18f; border-radius: .25rem;
            color: #e4eef3; background: #194b42; font: inherit }
   button:disabled { opacity: .55 }
-  #status { font-variant-numeric: tabular-nums }
+  #status, #batch, #next { font-variant-numeric: tabular-nums }
+  form { margin: 1.1rem 0; padding: .9rem 1rem; border: 1px solid #39505e; border-radius: .25rem }
+  .inputs { display: flex; flex-wrap: wrap; gap: .7rem; align-items: end }
+  label { display: grid; gap: .25rem }
+  input { max-width: 8rem; font: inherit; padding: .4rem }
+  #next, #batch { margin: .4rem 0 }
 </style>
 <main>
   <h1>MipRelay · KTX2 渐进预览</h1>
@@ -22,8 +27,18 @@
     <a href="/?texture=bc3">BC3</a>
   </nav>
   <canvas width="384" height="384" aria-label="加载后的纹理预览"></canvas>
-  <button id="more" disabled>加载完整分辨率</button>
   <p id="status" role="status">正在读取纹理元数据…</p>
+  <form id="budgets" aria-label="渐进加载预算">
+    <div class="inputs">
+      <label>传输预算（字节）<input id="wire" type="number" min="0" max="67108864" step="1" value="4096" required></label>
+      <label>解压预算（字节）<input id="decoded" type="number" min="0" max="67108864" step="1" value="4096" required></label>
+      <button id="step" type="submit" disabled>按预算加载一批</button>
+    </div>
+    <p id="next"></p>
+    <p id="batch" role="status"></p>
+    <small>每批仅统计纹理数据。资源累计读量含文件头与索引，不含 HTTP 响应头。</small>
+  </form>
+  <button id="more" disabled>加载完整分辨率</button>
 </main>
 <script type="module" src="/examples/viewer.mjs"></script>
 </html>

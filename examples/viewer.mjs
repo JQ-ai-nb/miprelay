@@ -3,6 +3,10 @@ import { createProgressiveTexture, openRemoteTexture } from "./progressive.mjs";
 const canvas = document.querySelector("canvas");
 const status = document.querySelector("#status");
 const more = document.querySelector("#more");
+const step = document.querySelector("#step");
+const budgets = document.querySelector("#budgets");
+const next = document.querySelector("#next");
+const summary = document.querySelector("#batch");
 
 function renderer(device, info) {
   const context = canvas.getContext("webgpu");
@@ -73,29 +77,49 @@ async function start() {
   device.addEventListener("uncapturederror", event => errorMessage(event.error));
   const texture = await createProgressiveTexture(remote, device);
   const draw = renderer(device, info);
-  const report = async () => {
-    await draw(texture.view());
-    const level = info.levels[texture.nextMip + 1];
-    status.textContent = level.width + " × " + level.height + " · 已读取 " +
+  const updateButtons = busy => {
+    step.disabled = more.disabled = busy || texture.nextMip < 0;
+  };
+  const report = async batch => {
+    if (batch.requests.length) await draw(texture.view());
+    const shown = info.levels[texture.nextMip + 1];
+    status.textContent = shown.width + " × " + shown.height + " · 已读取 " +
       texture.fetchedBytes + " / " + info.size + " 字节";
-    status.dataset.mip = String(level.mip);
+    status.dataset.mip = String(shown.mip);
     status.dataset.bytes = String(texture.fetchedBytes);
     status.dataset.total = info.size;
-    more.disabled = texture.nextMip < 0;
-  };
-
-  await texture.load(4096, 4096);
-  await report();
-  more.addEventListener("click", async () => {
-    more.disabled = true;
-    try {
-      await texture.load(1_000_000);
-      await report();
-    } catch (error) {
-      errorMessage(error);
-      more.disabled = false;
+    const pending = info.levels[texture.nextMip];
+    if (pending) {
+      next.textContent = `下一级 ${pending.width} × ${pending.height} 至少需传输 ${pending.range.length} 字节、解压 ${pending.decodedBytes} 字节。`;
+    } else {
+      next.textContent = "已显示最高分辨率。";
     }
+    summary.textContent = (batch.requests.length ? "" : "预算不足，保留当前预览。") +
+      `本批读取 ${batch.requests.length} 个区间、${batch.wireBytes} 字节，解压后 ${batch.decodedBytes} 字节。`;
+    summary.dataset.requests = String(batch.requests.length);
+    summary.dataset.wire = batch.wireBytes;
+    summary.dataset.decoded = batch.decodedBytes;
+  };
+  await report(await texture.load(4096, 4096));
+  updateButtons(false);
+  async function loadWithBudgets(wireBudget, decodedBudget) {
+    updateButtons(true);
+    try {
+      await report(await texture.load(wireBudget, decodedBudget));
+    } catch (error) {
+      // The previous texture view remains usable. Report a retryable failure
+      // without replacing the dimensions of the last successful preview.
+      summary.textContent = error.message;
+    } finally {
+      updateButtons(false);
+    }
+  }
+  budgets.addEventListener("submit", event => {
+    event.preventDefault();
+    if (step.disabled || !budgets.reportValidity()) return;
+    void loadWithBudgets(budgets.elements.namedItem("wire").valueAsNumber, budgets.elements.namedItem("decoded").valueAsNumber);
   });
+  more.addEventListener("click", () => void loadWithBudgets(1_000_000, 1_000_000));
 }
 
 start().catch(errorMessage);
