@@ -1,74 +1,141 @@
-"""Build a release archive and run a separate module against its public API."""
+"""Exercise the release in a separate MoonBit module, optionally via Mooncakes."""
 
+import argparse
+import json
 from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = "JQ-ai-nb/miprelay"
 EXPECTED = "MipRelay: read one ZLIB mip and verified the 1x1 Raw thumbnail (4 bytes)"
+CHECK = "Consumer: 3x2 two-layer RGBA8 -> ZLIB -> cropped Zstd, both layers match"
+PKG = """import {
+  "JQ-ai-nb/miprelay",
+  "JQ-ai-nb/miprelay/standard",
+  "JQ-ai-nb/miprelay/transform",
+  "moonbitlang/core/debug",
+}
+pkgtype(kind: "executable")
+"""
+# A consumer's own two-layer, non-square image and fixed expected thumbnail pixels.
+# It does not import MipRelay's tests, sample code or fixtures.
+SOURCE = r"""
+fn verify() -> Unit raise {
+  let base = b"abcdefghijklmnopqrstuvwxABCDEFGHIJKLMNOPQRSTUVWX"
+  let tail = b"abcdWXYZ"
+  let input = @miprelay.write_rgba8(3, 2, [base, tail], array_layers=2)
+  let compressed = @transform.rebuild(input, encoding=Zlib(6))
+  let result = @transform.rebuild(compressed, first=1, count=1, encoding=Zstd(3))
+  let image = @standard.open_bytes(result)
+  assert_eq(image.header.width, 1U)
+  assert_eq(image.header.height, 1U)
+  assert_eq(image.header.layer_count, 2U)
+  assert_eq(image.header.scheme, 2U)
+  let level = image.level(0)
+  let pos = level.span.offset.to_int()
+  let packed = result[pos:pos + level.span.length.to_int()]
+  let decoded = @transform.decode_mip(image, 0, packed, output_limit=8)
+  assert_eq(decoded, tail)
+  let slice = image.subresource_span(0, 1U, 0U, 0U)
+  assert_eq(slice.offset, 4UL)
+  assert_eq(slice.length, 4UL)
+  let at = slice.offset.to_int()
+  assert_eq(decoded[at:at + slice.length.to_int()].to_owned(), b"WXYZ")
+}
+fn main {
+  verify() catch { err => abort(@debug.to_string(err)) }
+  println("Consumer: 3x2 two-layer RGBA8 -> ZLIB -> cropped Zstd, both layers match")
+}
+"""
+
+
+def run_consumer(consumer, expected):
+    result = subprocess.run(["moon", "run", ".", "--target", "wasm-gc", "--deny-warn"],
+                            cwd=consumer, capture_output=True, text=True)
+    if result.returncode or expected not in result.stdout.splitlines():
+        raise RuntimeError(result.stdout + result.stderr)
+    print(result.stdout.strip())
+
+
+def check_archive(release, package):
+    with ZipFile(release) as archive:
+        if archive.testzip() is not None:
+            raise RuntimeError("corrupt Mooncakes archive")
+        entries = {name.replace("\\", "/") for name in archive.namelist()}
+        expected = {"moon.mod", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
+                    "third_party/gaato-zstd-0.6.1/NOTICE.txt",
+                    "third_party/gaato-zstd-0.6.1/Zstandard-BSD.txt", "src/moon.pkg",
+                    "src/standard/moon.pkg", "src/transform/moon.pkg",
+                    "src/asset-demo/moon.pkg", "src/asset-demo/main.mbt"}
+        private = {".git", ".mooncakes", "_build", "work", "deliverables", "node_modules"}
+        if not expected.issubset(entries) or any(private.intersection(n.split("/")) for n in entries):
+            raise RuntimeError(f"unexpected archive contents; missing {sorted(expected - entries)}")
+        for member in archive.infolist():
+            name = member.filename.replace("\\", "/")
+            parts = name.split("/")
+            if name.startswith("/") or ":" in name or ".." in parts:
+                raise RuntimeError("unexpected archive path")
+            dest = package.joinpath(*parts)
+            if member.is_dir():
+                dest.mkdir(parents=True, exist_ok=True)
+            else:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(archive.read(member))
+
+
+def version_of(manifest):
+    text = manifest.read_text(encoding="utf-8")
+    if not re.search(r'^name\s*=\s*"JQ-ai-nb/miprelay"\s*$', text, re.MULTILINE):
+        raise RuntimeError("unexpected release namespace")
+    return re.search(r'^version\s*=\s*"([^"]+)"', text, re.MULTILINE).group(1)
 
 
 def main():
-    manifest = (ROOT / "moon.mod").read_text(encoding="utf-8")
-    version = re.search(r'^version\s*=\s*"([^"]+)"', manifest, re.MULTILINE)
-    if not version:
-        raise RuntimeError("moon.mod is missing a release version")
-    version = version.group(1)
-    subprocess.run(["moon", "package"], cwd=ROOT, check=True)
-    release = ROOT / "_build" / "publish" / f"JQ-ai-nb-miprelay-{version}.zip"
-
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--registry", action="store_true",
+                        help="require the exact public release; do not use a local archive or workspace")
+    registry = parser.parse_args().registry
+    version = version_of(ROOT / "moon.mod")
+    spec = f"{MODULE}@{version}"
     with TemporaryDirectory(prefix="miprelay-consumer-") as temp:
-        working = Path(temp)
-        package = working / "release"
+        working = Path(temp).resolve()
+        if any((base / file).exists() for base in (working, *working.parents)
+               for file in ("moon.work", "moon.work.json", "moon.mod", "moon.mod.json")):
+            raise RuntimeError("temporary directory must be outside all modules/workspaces")
         consumer = working / "consumer"
         consumer.mkdir()
-        with ZipFile(release) as archive:
-            if archive.testzip() is not None:
-                raise RuntimeError("corrupt Mooncakes archive")
-            entries = {name.replace("\\", "/") for name in archive.namelist()}
-            expected = {"moon.mod", "README.md", "LICENSE", "src/moon.pkg",
-                        "src/standard/moon.pkg", "src/transform/moon.pkg",
-                        "src/asset-demo/moon.pkg", "src/asset-demo/main.mbt"}
-            private = {".git", ".mooncakes", "_build", "work", "deliverables"}
-            if not expected.issubset(entries) or any(
-                private.intersection(name.split("/")) for name in entries
-            ):
-                raise RuntimeError("unexpected package contents")
-            # moon package on Windows can emit backslashes in member names.
-            for member in archive.infolist():
-                name = member.filename.replace("\\", "/")
-                parts = name.split("/")
-                if name.startswith("/") or ":" in name or ".." in parts:
-                    raise RuntimeError("unexpected archive path")
-                destination = package.joinpath(*parts)
-                if member.is_dir():
-                    destination.mkdir(parents=True, exist_ok=True)
-                else:
-                    destination.parent.mkdir(parents=True, exist_ok=True)
-                    destination.write_bytes(archive.read(member))
-
-        sample = package / "src" / "asset-demo"
-        for name in ("main.mbt", "moon.pkg"):
-            (consumer / name).write_bytes((sample / name).read_bytes())
         (consumer / "moon.mod").write_text(
-            f'name = "miprelay-check/consumer"\nimport {{ "{MODULE}@{version}", }}\n',
-            encoding="utf-8",
-        )
-        (working / "moon.work").write_text(
-            'members = ["release", "consumer"]\n', encoding="utf-8",
-        )
-        run = subprocess.run(
-            ["moon", "run", ".", "--target", "wasm-gc", "--deny-warn"],
-            cwd=consumer, capture_output=True, text=True,
-        )
-        if run.returncode or EXPECTED not in run.stdout:
-            raise RuntimeError(run.stdout + run.stderr)
-        print(f"Packaged {MODULE}@{version}, imported into a fresh MoonBit consumer")
-        print(run.stdout.strip())
+            f'name = "miprelay-check/consumer"\nimport {{ "{spec}", }}\n', encoding="utf-8")
+        if registry:
+            # A successful local compilation alone could have used a workspace override.
+            response = subprocess.run(["moon", "view", spec, "--json"], cwd=consumer,
+                                      capture_output=True, text=True)
+            if response.returncode or json.loads(response.stdout).get("status") != "success":
+                raise SystemExit(f"Public registry did not confirm {spec}:\n" + response.stdout + response.stderr)
+            record = json.loads(response.stdout)["result"]
+            if (record.get("module"), record.get("version"), record.get("yanked")) != (MODULE, version, False):
+                raise RuntimeError("registry returned a different or deprecated release")
+            subprocess.run(["moon", "update"], cwd=consumer, check=True)
+        else:
+            subprocess.run(["moon", "package"], cwd=ROOT, check=True)
+            release = ROOT / "_build" / "publish" / f"JQ-ai-nb-miprelay-{version}.zip"
+            package = working / "release"
+            check_archive(release, package)
+            (working / "moon.work").write_text('members = ["release", "consumer"]\n', encoding="utf-8")
+            for name in ("main.mbt", "moon.pkg"):
+                (consumer / name).write_bytes((package / "src" / "asset-demo" / name).read_bytes())
+            run_consumer(consumer, EXPECTED)
+        (consumer / "moon.pkg").write_text(PKG, encoding="utf-8")
+        (consumer / "main.mbt").write_text(SOURCE, encoding="utf-8")
+        run_consumer(consumer, CHECK)
+        if registry:
+            path = consumer / ".mooncakes" / "JQ-ai-nb" / "miprelay" / "moon.mod"
+            if not path.is_file() or version_of(path) != version:
+                raise RuntimeError("the exact registry version could not be confirmed in the consumer")
+        print(f"Verified {spec} from " + ("the public registry" if registry else "the local release archive"))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,29 @@
+gaato/zstd is licensed under the Apache License 2.0 (LICENSE).
+
+testdata/upstream holds test frames from facebook/zstd's tests/golden-decompression
+and tests/golden-decompression-errors, at commit
+49cf51799ea051457f57243527aa2058f999f005, and src/vectors_wbtest.mbt embeds
+them. They are used under facebook/zstd's BSD license, testdata/upstream/LICENSE:
+
+  Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+src/params.mbt transcribes the compression parameters of levels 1 to 22 from
+facebook/zstd v1.5.7, lib/compress/clevels.h (ZSTD_defaultCParameters), and
+the no-dictionary adjustments in lib/compress/zstd_compress.c
+(ZSTD_adjustCParams_internal), under the same BSD license.
+
+src/internal/match/fast.mbt transcribes the no-dictionary fast search loop
+and hash constants of facebook/zstd v1.5.7, lib/compress/zstd_fast.c and
+zstd_compress_internal.h, under that BSD license. The scalar MoonBit
+implementation preserves pipeline lookup and insertion order using checked,
+bounded rebased positions.
+
+src/internal/match/dfast.mbt transcribes the no-dictionary double-fast
+search loop and hash constants of facebook/zstd v1.5.7,
+lib/compress/zstd_double_fast.c and zstd_compress_internal.h, under the
+same BSD license. Pointer lookahead uses checked rebased positions.
+
+src/internal/match/tree.mbt, tree_lazy.mbt, prices.mbt and optimal.mbt
+adapt the binary-tree lazy2 and optimal encoders of facebook/zstd v1.5.7,
+lib/compress/zstd_lazy.c and zstd_opt.c, under the same BSD license. The
+implementation uses contiguous retained history and canonical repcodes.

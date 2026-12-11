@@ -31,6 +31,8 @@ moon run src/asset-demo --target wasm-gc --deny-warn
 
 示例写入 RGBA8、重新封装为 ZLIB，再按索引读取一个 mip 并输出对应的 Raw 缩略纹理。通过 [示例源码](src/asset-demo/main.mbt) 可查看如何导入公开 API。CI 也会解开发布包，在另一个独立模块中运行同一个示例。
 
+验证本地发行包可运行 `python tools/test-package.py`。脚本还会创建一个独立工程，用它自己的 3 × 2 双层纹理通过公开 API 完成 ZLIB 编码、mip 裁剪和 Zstd 编码，并核对两个图层的字节。版本正式发布后可运行 `python tools/test-package.py --registry`，该模式要求从公开 Mooncakes 解析同名同版，找不到即报错。
+
 ## 三个可复现的用法
 
 | 用法 | 输入与运行 | 可核对的结果 |
@@ -38,6 +40,8 @@ moon run src/asset-demo --target wasm-gc --deny-warn
 | 限带宽的网页预览 | 浏览器打开 `/` 或 `/?texture=zstd`，再点击加载完整分辨率 | Chromium 实测首屏 RGBA8 共读取 1,800／349,960 字节，Zstd 共读取 1,279／117,229 字节，均计入元数据。补载后可以看到 mip 0 |
 | 提取环境贴图的单个面 | `node tools/miprelay.mjs face fixtures/array-cube.ktx2 1 1 4 face.bin` | 提取第 1 级 mip、第 1 个数组元素的 +Z 面，索引从 0 开始。读完元数据后仅需再读取 16 字节，内容与 Khronos 工具一致 |
 | 产出低分辨率资产包 | `node tools/miprelay.mjs repack fixtures/preview.ktx2 2 3 zstd reduced.ktx2` | 得到 64 × 64、32 × 32、16 × 16 三层，验证程序用 Khronos 工具逐级解码并比较纹素 |
+
+浏览器使用 Range 获取元数据和选中的 mip。后续响应须保持相同的最终资源 URL、强 ETag 和文件总长。整批解压预算与单个 mip 的缓冲上限独立，后者默认 64 MiB，可以通过 `createProgressiveTexture(remote, device, { maxDecodedLevelBytes })` 调低。单层过大时，已经显示的低分辨率预览仍可使用。详见[异常输入、读量与格式边界](docs/ktx2-conformance.md#边界复现)。
 
 命令行写入指定的新文件。`inspect` 可查看格式、层数、压缩方式及每个 mip 的 64 位区间。
 

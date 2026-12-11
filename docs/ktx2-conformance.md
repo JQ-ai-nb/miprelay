@@ -39,3 +39,17 @@ node tools/miprelay.mjs validate-standard tail-rgba.ktx2
 测试覆盖 17 种有效样本、三类结构错误和一类 VkFormat／typeSize 语义错误。互通测试生成可由独立 Khronos 工具读取的样本，检查原文件和重写产物、比较保留层的编码字节，并核对提取或转码后的纹素。3D 数组用可审计的体纹理样本合成，Khronos 的验证报告只允许 GPU API 支持警告，提取结果与原始层／切片字节直接比对。浏览器测试验证二维首画面、补载和文件版本一致性。
 
 无损输出测试将运行端的 `MIPRELAY_KTX` 指到不存在的文件，然后由测试侧的 Khronos 工具校验输出并比较原始纹素。覆盖 RGB8、3D、数组和 UASTC，以及丢失平面尺寸字段的旧式 ZLIB 与 UASTC 样例。`test-package.py` 解包实际交付 ZIP 并在独立的 MoonBit 模块中导入三个公开包，检查源码、许可证和示例完整性。
+
+## 边界复现
+
+先运行 `moon build --target js --release --deny-warn`。以下命令从公开入口核对输出，可以单独复跑。
+
+| 对象 | 复现命令 | 核对什么 |
+| --- | --- | --- |
+| HTTP 分段读取 | `node --test tools/test-range.mjs` | 本地 HTTP 服务返回真实的 206 响应。核对原资源最终 URL、强 ETag、总长度和最后一个字节。非法区间应在发出请求前被拒绝 |
+| 大 mip 的预算 | `node tools/test-range-large.mjs`，需 Khronos `ktx` 在 PATH 或设置 `MIPRELAY_KTX` | Khronos 生成并验证 4097 × 4096 的 Zstd 纹理。逐字节核对 16 MiB 的预览，验证超过 64 MiB 的主 mip 未被安排读取。此项在 Node 中验证调度与字节，真实 GPU 上传另由浏览器测试验证 |
+| 大文件数组层读取 | `python tools/test-cli-ranges.py --ktx ktx`，需支持稀疏文件的文件系统 | 从逻辑长度约 16 GiB 的稀疏文件提取编号 2147483648 的数组层，并读取跨越 4 GiB 位置的纹素。逐次记录真实文件读取区间，并检查失败时已有文件保持不变 |
+| PVRTC 容器布局 | `python tools/test-pvrtc.py --ktx ktx`，另有 `moon test src/standard --target wasm-gc --deny-warn` | 核对 PVRTC1 两个方向各至少两个 64 位编码字的规则，以及 PVRTC2 的实际块数。若 mip 索引给出的长度与布局不符，容器读取应失败。[Khronos Data Format 1.4 第 24 章](https://registry.khronos.org/DataFormat/specs/1.4/dataformat.1.4.html) |
+| 中断与恢复 | `node tools/test-browser.mjs`，需启用 WebGPU 的 Chromium 与 Playwright | 检查单级超限后旧预览仍可使用，并在分批请求中断后从上次成功的游标恢复 |
+
+KTX-Software v4.4.2 的 `ktx create` 对 4 × 4 PVRTC1 输出 32 字节，但同版本的 `ktx validate` 对该小尺寸报告 4005 和 4006。容器库按 Data Format 的最小编码字数读写。小尺寸 PVRTC1 的独立验证有此限制，这项测试也不验证 PVRTC 像素解码或 GPU 上传。HTTP 验证器的资源作用域见 [RFC 9110 §8.8.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8.1)。

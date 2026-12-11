@@ -29,6 +29,8 @@ jobs:
             moon test --target "$target" --deny-warn
           done
           moon build --target js --release --deny-warn
+      - name: Check HTTP range responses and revision consistency
+        run: node --test tools/test-range.mjs
       - name: Run the packaged API from a separate MoonBit module
         run: python3 tools/test-package.py
       - name: Verify with Khronos KTX-Software v4.4.2
@@ -46,3 +48,6 @@ jobs:
           test -n "$ktx"
           python3 tools/test-interop.py --ktx "$ktx"
           python3 tools/test-standards.py --ktx "$ktx"
+          python3 tools/test-pvrtc.py --ktx "$ktx"
+          python3 tools/test-cli-ranges.py --ktx "$ktx"
+          MIPRELAY_KTX="$ktx" node tools/test-range-large.mjs
