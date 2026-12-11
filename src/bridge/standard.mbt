@@ -119,3 +119,49 @@ pub fn standard_subresource(
   }
   json.stringify()
 }
+
+///|
+/// The JS adapter passes flat UInt32 mip/layer/face/depth-block tuples. Keep
+/// file positions as decimal strings so the host never rounds a 64-bit offset.
+#export_name("standard_plan_raw_reads")
+pub fn standard_plan_raw_reads(
+  texture : @standard.Container,
+  words : FixedArray[UInt32],
+  cap : Int32,
+) -> String {
+  if words.length() % 4 != 0 || words.length() > 4 * 4096 || cap <= 0 {
+    abort("Invalid selection array or read limit")
+  }
+  let selections : Array[@standard.SubresourceKey] = Array::makei(
+    words.length() / 4,
+    i => {
+      let at = 4 * i
+      if words[at] > 0x7fff_ffffU {
+        abort("Mip index exceeds Int32")
+      }
+      {
+        mip: words[at].reinterpret_as_int(),
+        layer: words[at + 1],
+        face: words[at + 2],
+        depth_block: words[at + 3],
+      }
+    },
+  )
+  let plan = texture.plan_raw_reads(
+    selections,
+    max_request_bytes=cap.to_uint64(),
+  ) catch {
+    error => abort(@debug.to_string(error))
+  }
+  let requests : Array[Json] = plan.requests.map(span => {
+    "offset": span.offset.to_string(),
+    "length": span.length.to_string(),
+  })
+  let slices : Array[Json] = plan.slices.map(slice => {
+    "request": slice.request,
+    "offset": slice.offset.to_string(),
+    "length": slice.length.to_string(),
+  })
+  let json : Json = { "requests": requests, "slices": slices }
+  json.stringify()
+}
