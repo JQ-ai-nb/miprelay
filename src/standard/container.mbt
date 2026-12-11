@@ -42,9 +42,16 @@ fn packed_size(
   descriptor : Descriptor,
   images : UInt64,
   bytes_per_block : UInt64,
+  min_blocks_xy : UInt64,
 ) -> UInt64 raise ContainerError {
-  let blocks_x = block_count(level.width, descriptor.block_width)
-  let blocks_y = block_count(level.height, descriptor.block_height)
+  let blocks_x = @cmp.maximum(
+    min_blocks_xy,
+    block_count(level.width, descriptor.block_width),
+  )
+  let blocks_y = @cmp.maximum(
+    min_blocks_xy,
+    block_count(level.height, descriptor.block_height),
+  )
   let blocks_z = block_count(level.depth, descriptor.block_depth)
   let xy = checked_multiply(blocks_x, blocks_y)
   let xyz = checked_multiply(xy, blocks_z)
@@ -61,6 +68,9 @@ fn read_levels(
   block_size : UInt64,
 ) -> Array[Level] raise ContainerError {
   let images = header.layers().to_uint64() * header.face_count.to_uint64()
+  // KDF 1.4 chapter 24: PVRTC1 requires at least two 64-bit words
+  // on each axis, even for a 1x1 mip. PVRTC2 has no such minimum.
+  let min_blocks_xy = if is_pvrtc1(header.vk_format) { 2UL } else { 1UL }
   let levels = Array::makei(header.levels, mip => {
     let at = header_size + 24 * mip
     let span = { offset: u64(prefix, at), length: u64(prefix, at + 8), }
@@ -87,9 +97,8 @@ fn read_levels(
       raise Invalid("invalid mip \{mip} sizes")
     } else if block_size > 0 &&
       descriptor.block_fourth == 1 &&
-      // PVRTC has additional footprint rules that are format-specific.
-      !(header.vk_format >= 1000054000 && header.vk_format <= 1000054007) &&
-      decoded_bytes != packed_size(level, descriptor, images, block_size) {
+      decoded_bytes !=
+      packed_size(level, descriptor, images, block_size, min_blocks_xy) {
       raise Invalid("mip \{mip} size disagrees with its descriptor")
     }
     level

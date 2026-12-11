@@ -6,7 +6,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as mip from "../_build/js/release/build/bridge/bridge.js";
-import { natural, readAt } from "./file.mjs";
+import { natural, readAt, uint32Index } from "./file.mjs";
 
 const metadataLimit = 16 * 1024 * 1024;
 const fileLimit = 128 * 1024 * 1024;
@@ -164,7 +164,7 @@ export function runStandard(args) {
     if (action === "extract-standard" && rest.length === 5 && info.supercompressionScheme !== 1) {
       const [level, layer, face, depth, output] = rest;
       const decoded = extractBlocks(fd, texture, info,
-        natural(level), natural(layer), natural(face), natural(depth));
+        natural(level), uint32Index(layer), uint32Index(face), uint32Index(depth));
       writeFileSync(output, decoded, { flag: "wx" });
       console.log(JSON.stringify({ bytes: decoded.length }));
       return;
@@ -188,7 +188,8 @@ export function runStandard(args) {
       console.log(JSON.stringify({ valid: true }));
     } else if (action === "extract-standard") {
       const [mip, layer, face, depth, output, option, target] = rest;
-      const flags = extractArgs(info, natural(mip), natural(layer), natural(face), natural(depth));
+      const flags = extractArgs(info, natural(mip), uint32Index(layer), uint32Index(face),
+        uint32Index(depth));
       const hasTarget = rest.length === 7;
       if (hasTarget && option !== "--target") throw new Error("Use --target TARGET");
       if (hasTarget) flags.push("--transcode", loweredTarget(target));

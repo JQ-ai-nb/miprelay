@@ -64,6 +64,22 @@ fn read_descriptor(
   if descriptor.block_depth > 1 && header.depth == 0 {
     raise Invalid("a 3D texel block requires a 3D texture")
   }
+  if is_pvrtc(header.vk_format) {
+    let expected_model = if is_pvrtc1(header.vk_format) { 164U } else { 165U }
+    let expected_width = if (header.vk_format & 1U) == 0 { 8U } else { 4U }
+    if descriptor.color_model != expected_model ||
+      descriptor.block_width != expected_width ||
+      descriptor.block_height != 4 ||
+      descriptor.block_depth != 1 ||
+      descriptor.block_fourth != 1 ||
+      (
+        descriptor.plane_sizes != b"\x08\x00\x00\x00\x00\x00\x00\x00" &&
+        !(header.scheme != 0 &&
+        descriptor.plane_sizes == b"\x00\x00\x00\x00\x00\x00\x00\x00")
+      ) {
+      raise Invalid("PVRTC descriptor disagrees with its VkFormat")
+    }
+  }
   if descriptor.color_model == 163 || header.scheme == 1 {
     if descriptor.color_model != 163 ||
       header.scheme != 1 ||
@@ -116,11 +132,25 @@ fn read_descriptor(
 }
 
 ///|
+fn is_pvrtc(vk_format : UInt32) -> Bool {
+  vk_format >= 1000054000 && vk_format <= 1000054007
+}
+
+///|
+fn is_pvrtc1(vk_format : UInt32) -> Bool {
+  match vk_format {
+    1000054000 | 1000054001 | 1000054004 | 1000054005 => true
+    _ => false
+  }
+}
+
+///|
 fn dfd_texel_size(descriptor : Descriptor, vk_format : UInt32) -> UInt64 {
   // KTX2 section 3.13.2 adds padding to these packed depth/stencil formats.
   match vk_format {
     128 => 4UL
     130 => 8UL
+    code if is_pvrtc(code) => 8UL
     _ => {
       let mut size = 0UL
       for i in 0..<8 {

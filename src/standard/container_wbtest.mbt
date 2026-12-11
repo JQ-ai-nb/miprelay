@@ -101,3 +101,82 @@ test "legacy BasisLZ descriptors with zero plane sizes remain readable" {
   let texture = open_prefix(Bytes::from_array(changed), 811UL)
   assert_eq(texture.basis_global.unwrap().image_count, 6UL)
 }
+
+///|
+// Metadata of a 4x4 PVRTC1 2-bpp file made by KTX-Software 4.4.2.
+let pvrtc1_prefix : String = "q0tUWCAyMLsNChoK8JybOwEAAAAEAAAABAAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAaAAAACwAAACUAAAAMAAAAAAAAAAAAAAAAAAAAAAAAADIAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAsAAAAAAAAAAIAKACkAQEABwMAAAgAAAAAAAAAAAA/AAAAAAAAAAAA/////ywAAABLVFh3cml0ZXIAa3R4IGNyZWF0ZSB2NC40LjIgLyBsaWJrdHggdjQuNC4yAA=="
+
+///|
+// The same construction using PVRTC2 2-bpp.
+let pvrtc2_prefix : String = "q0tUWCAyMLsNChoK8pybOwEAAAAEAAAABAAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAaAAAACwAAACUAAAAMAAAAAAAAAAAAAAAAAAAAAAAAADIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAsAAAAAAAAAAIAKAClAQEABwMAAAgAAAAAAAAAAAA/AAAAAAAAAAAA/////ywAAABLVFh3cml0ZXIAa3R4IGNyZWF0ZSB2NC40LjIgLyBsaWJrdHggdjQuNC4yAA=="
+
+///|
+/// KTX-Software 4.4.2 created these 4x4 PVRTC files using --raw.
+/// Only the metadata is needed to check the level size. KDF 1.4 §24.2–24.5
+/// specifies two words per axis for PVRTC1 and one per axis for PVRTC2.
+test "PVRTC word footprints validate small mips and array layers" {
+  let cases = [(pvrtc1_prefix, 32UL, 64UL), (pvrtc2_prefix, 8UL, 32UL)]
+  for item in cases {
+    let (encoded, small, wide) = item
+    let metadata = @base64.decode(encoded)
+    assert_eq(open_prefix(metadata, 200UL + small).level(0).span.length, small)
+    let prefix = metadata.to_array()
+    // Four 8x4 words along x. Only PVRTC1 needs a second encoded row.
+    overwrite_le(prefix, 20, 32UL, 4)
+    overwrite_le(prefix, 32, 2UL, 4)
+    for size in [wide * 2UL, wide * 2UL - 8UL, wide * 2UL + 8UL] {
+      overwrite_le(prefix, 88, size, 8)
+      overwrite_le(prefix, 96, size, 8)
+      let source = Bytes::from_array(prefix)
+      if size == wide * 2UL {
+        let texture = open_prefix(source, 200UL + size)
+        assert_eq(texture.subresource_span(0, 1U, 0U, 0U), {
+          offset: wide,
+          length: wide,
+        })
+      } else {
+        assert_true(
+          (Ok(open_prefix(source, 200UL + size)) catch { error => Err(error) })
+          is Err(Invalid(_)),
+        )
+      }
+    }
+  }
+}
+
+///|
+test "PVRTC uses its known word size for legacy supercompression" {
+  // Structural checks inspect the metadata prefix only. Payload decompression
+  // is separate. The logical first mip has only one texel block along each axis.
+  for item in [(pvrtc1_prefix, 32UL), (pvrtc2_prefix, 8UL)] {
+    let (encoded, size) = item
+    let prefix = @base64.decode(encoded).to_array()
+    let metadata_end = prefix.length().to_uint64()
+    let dfd = 104
+    prefix[44] = 3
+    prefix[dfd + 20] = 0
+    overwrite_le(prefix, 80, metadata_end, 8)
+    overwrite_le(prefix, 88, 7UL, 8)
+    let file_end = metadata_end + 7UL
+    assert_eq(
+      open_prefix(Bytes::from_array(prefix), file_end).level(0).decoded_bytes,
+      size,
+    )
+    overwrite_le(prefix, 96, size + 8UL, 8)
+    assert_true(
+      (Ok(open_prefix(Bytes::from_array(prefix), file_end)) catch {
+        error => Err(error)
+      })
+      is Err(Invalid(_)),
+    )
+    overwrite_le(prefix, 96, size, 8)
+    // A 2-bpp word is 8 texels wide, including in older files.
+    prefix[dfd + 16] = 3
+    assert_true(
+      (Ok(open_prefix(Bytes::from_array(prefix), file_end)) catch {
+        error => Err(error)
+      })
+      is Err(Invalid(_)),
+    )
+  }
+}

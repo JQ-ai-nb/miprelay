@@ -13,10 +13,20 @@ export function readAt(fd, range, cap) {
   return out;
 }
 
-export function natural(text) {
+function boundedInteger(text, maximum, message) {
   const value = Number(text);
-  if (!/^\d+$/.test(text) || !Number.isInteger(value) || value > 0x7fffffff) {
-    throw new Error("Enter a nonnegative 32-bit integer for mip, layer or face");
+  if (!/^\d+$/.test(text) || !Number.isInteger(value) || value > maximum) {
+    throw new Error(message);
   }
   return value;
+}
+
+export function natural(text) {
+  return boundedInteger(text, 0x7fffffff, "Expected an integer between 0 and 2147483647");
+}
+
+// The standard container API represents layer, face and depth with KTX2 UInt32.
+// The WebGPU profile uses signed MoonBit Int32 and keeps its own limit.
+export function uint32Index(text) {
+  return boundedInteger(text, 0xffffffff, "Expected an integer between 0 and 4294967295");
 }
