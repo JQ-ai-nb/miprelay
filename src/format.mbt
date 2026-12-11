@@ -58,24 +58,6 @@ fn blocks(
 }
 
 ///|
-let astc_blocks : FixedArray[(Int32, Int32)] = [
-  (4, 4),
-  (5, 4),
-  (5, 5),
-  (6, 5),
-  (6, 6),
-  (8, 5),
-  (8, 6),
-  (8, 8),
-  (10, 5),
-  (10, 6),
-  (10, 8),
-  (10, 10),
-  (12, 10),
-  (12, 12),
-]
-
-///|
 /// GPU-ready formats supported by the reader. BC1 RGB is excluded because
 /// WebGPU's BC1 interpretation includes a one-bit alpha channel.
 pub fn lookup_format(code : UInt32) -> Format raise TextureError {
@@ -115,7 +97,7 @@ pub fn lookup_format(code : UInt32) -> Format raise TextureError {
     156 => blocks(code, "eac-rg11snorm", etc, 16, 161, false)
     code if code >= 157 && code <= 184 => {
       let index = (code - 157).reinterpret_as_int()
-      let (width, height) = astc_blocks[index / 2]
+      let (width, height) = @vkblocks.astc_ldr_footprint(code).unwrap()
       let srgb = index % 2 == 1
       let suffix = if srgb { "-srgb" } else { "" }
       blocks(
