@@ -78,6 +78,68 @@ try {
   assert.ok(bcPixel[0] > 230 && bcPixel[1] < 25 && bcPixel[2] < 25, String(bcPixel));
   console.log("BC3: all mips uploaded; red sampled from GPU output");
 
+  // A small per-level cap exercises the same boundary as the default 64 MiB
+  // without requiring a large asset or allocating its decoded image in CI.
+  const limits = await page.evaluate(async () => {
+    const { createProgressiveTexture, openRemoteTexture } = await import("/examples/progressive.mjs");
+    const remote = await openRemoteTexture("/fixtures/preview-zstd.ktx2");
+    const adapter = await navigator.gpu.requestAdapter();
+    const device = await adapter.requestDevice();
+    let reads = 0;
+    const counted = { ...remote, read: span => { reads++; return remote.read(span); } };
+    const texture = await createProgressiveTexture(counted, device, { maxDecodedLevelBytes: 16 });
+    try {
+      const batch = await texture.load(100_000, 100_000);
+      const atPreview = [texture.nextMip, reads, texture.fetchedBytes];
+      let error;
+      try { await texture.load(100_000, 100_000); } catch (e) { error = String(e); }
+      if (!texture.view()) throw new Error("the previously uploaded view was lost");
+      return { decoded: batch.decodedBytes, atPreview, after: [texture.nextMip, reads, texture.fetchedBytes], error };
+    } finally {
+      texture.destroy(); device.destroy();
+    }
+  });
+  assert.equal(limits.decoded, "20"); // A 4-byte mip plus a 16-byte mip.
+  assert.equal(limits.atPreview[0], 6);
+  assert.match(limits.error, /single-level decode buffer limit/);
+  assert.deepEqual(limits.after, limits.atPreview);
+  console.log("Zstd decode cap: two mips totaling 20 bytes fit a 16-byte buffer; blocked mip caused no HTTP read");
+
+  const retry = await page.evaluate(async () => {
+    const { createProgressiveTexture, openRemoteTexture } = await import("/examples/progressive.mjs");
+    const remote = await openRemoteTexture("/fixtures/preview.ktx2");
+    const adapter = await navigator.gpu.requestAdapter();
+    const device = await adapter.requestDevice();
+    const wire = [];
+    let failAt;
+    const texture = await createProgressiveTexture({
+      ...remote, async read(span) {
+        wire.push(span);
+        if (wire.length === failAt) throw new Error("interrupted test read");
+        return remote.read(span);
+      },
+    }, device);
+    try {
+      await texture.load(4);
+      const before = texture.nextMip;
+      failAt = wire.length + 2;
+      let error;
+      try { await texture.load(80, 80, 64); } catch (e) { error = String(e); }
+      const after = texture.nextMip;
+      if (!texture.view()) throw new Error("preview unavailable after interruption");
+      await texture.load(80, 80, 64);
+      return { before, after, done: texture.nextMip, error, wire };
+    } finally {
+      texture.destroy(); device.destroy();
+    }
+  });
+  assert.equal(retry.before, 7);
+  assert.equal(retry.after, 7);
+  assert.equal(retry.done, 5);
+  assert.match(retry.error, /interrupted test read/);
+  assert.deepEqual(retry.wire.slice(1, 3), retry.wire.slice(3, 5));
+  console.log("interrupted batch: preview cursor unchanged, retry fetched and uploaded both mips");
+
   await page.route("**/fixtures/preview.ktx2", async route => {
     const request = route.request();
     if (request.headers()["if-match"]) {

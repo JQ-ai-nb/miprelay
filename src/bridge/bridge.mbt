@@ -99,12 +99,26 @@ pub fn plan_batch(
   decoded : String,
   request : String,
 ) -> String {
+  plan_with_level_limit(texture, next, wire, decoded, request, decoded)
+}
+
+///|
+#export_name("plan_with_level_limit")
+pub fn plan_with_level_limit(
+  texture : @mip.Texture,
+  next : Int32,
+  wire : String,
+  decoded : String,
+  request : String,
+  max_level : String,
+) -> String {
   host(() => {
     let plan = texture.plan_batch(
       next,
       parse_size(wire),
       parse_size(decoded),
       parse_size(request),
+      max_decoded_level=parse_size(max_level),
     )
     let requests : Array[Json] = plan.requests.map(request => {
       "range": span_json(request.span),

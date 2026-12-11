@@ -4,13 +4,21 @@ const HEADER = 80;
 const METADATA_LIMIT = 256 * 1024;
 const BUFFER_LIMIT = 64 * 1024 * 1024;
 
+function unsigned(value) {
+  if ((typeof value === "number" && Number.isSafeInteger(value) && value >= 0) ||
+      (typeof value === "bigint" && value >= 0n) ||
+      (typeof value === "string" && /^\d+$/.test(value))) return BigInt(value);
+  throw new RangeError("Expected an exact nonnegative byte count");
+}
+
 function rangeOf(value) {
-  return { offset: BigInt(value.offset), length: BigInt(value.length) };
+  return { offset: unsigned(value.offset), length: unsigned(value.length) };
 }
 
 async function readRange(url, range, revision, signal) {
   const { offset, length } = range;
   if (length <= 0n || length > BigInt(BUFFER_LIMIT)) throw new Error("Invalid range size");
+  if (revision && offset + length > revision.total) throw new RangeError("Range exceeds resource size");
   const end = offset + length - 1n;
   const headers = { Range: "bytes=" + offset + "-" + end };
   if (revision) headers["If-Match"] = revision.tag;
@@ -21,13 +29,13 @@ async function readRange(url, range, revision, signal) {
   const encoding = response.headers.get("Content-Encoding");
   const valid = response.status === 206 && match &&
     BigInt(match[1]) === offset && BigInt(match[2]) === end && BigInt(match[3]) > end &&
-    tag && /^"[^"]*"$/.test(tag) &&
+    tag && /^"[\x21\x23-\x7e\x80-\xff]*"$/.test(tag) &&
     (!encoding || encoding === "identity") &&
-    (!revision || (tag === revision.tag && BigInt(match[3]) === revision.total)) &&
+    (!revision || (response.url === revision.url && tag === revision.tag && BigInt(match[3]) === revision.total)) &&
     response.body;
   if (!valid) {
     await response.body?.cancel();
-    throw new Error("Expected an exact HTTP 206 response from the same strong ETag");
+    throw new Error("Expected an exact HTTP 206 response with the same strong ETag from the same resource URL");
   }
 
   const reader = response.body.getReader();
@@ -46,7 +54,9 @@ async function readRange(url, range, revision, signal) {
     reader.releaseLock();
   }
   if (filled !== bytes.length) throw new Error("Range ended early");
-  return { bytes, revision: { tag, total: BigInt(match[3]) } };
+  // RFC 9110 §8.8.1 scopes validators to a resource. Distinct redirect targets
+  // may legitimately use identical strong tags for different bytes.
+  return { bytes, revision: { url: response.url, tag, total: BigInt(match[3]) } };
 }
 
 export async function openRemoteTexture(url, { signal } = {}) {
@@ -68,7 +78,10 @@ export async function openRemoteTexture(url, { signal } = {}) {
   };
 }
 
-export async function createProgressiveTexture(remote, device) {
+export async function createProgressiveTexture(remote, device, { maxDecodedLevelBytes = BUFFER_LIMIT } = {}) {
+  if (!Number.isSafeInteger(maxDecodedLevelBytes) || maxDecodedLevelBytes < 1 || maxDecodedLevelBytes > BUFFER_LIMIT) {
+    throw new RangeError("Invalid single-level decode buffer limit");
+  }
   const { texture, info } = remote;
   const layout = JSON.parse(mip.gpu_texture(texture, [...device.features].join(","),
     device.limits.maxTextureDimension2D, device.limits.maxTextureArrayLayers));
@@ -100,10 +113,16 @@ export async function createProgressiveTexture(remote, device) {
       if (!Number.isSafeInteger(decodedBudget) || decodedBudget < 0) {
         throw new Error("Invalid decoded byte budget");
       }
-      const maxRequest = Math.min(requestLimit, BUFFER_LIMIT);
-      const plan = JSON.parse(mip.plan_batch(texture, nextMip, String(wireBudget),
-        String(decodedBudget), String(maxRequest)));
-      if (plan.requests.length === 0) return plan;
+      const limit = unsigned(requestLimit);
+      const maxRequest = limit < BigInt(BUFFER_LIMIT) ? limit : BigInt(BUFFER_LIMIT);
+      const plan = JSON.parse(mip.plan_with_level_limit(texture, nextMip, String(unsigned(wireBudget)),
+        String(decodedBudget), String(maxRequest), String(maxDecodedLevelBytes)));
+      if (plan.requests.length === 0) {
+        if (nextMip >= 0 && BigInt(info.levels[nextMip].decodedBytes) > BigInt(maxDecodedLevelBytes)) {
+          throw new RangeError("Next mip exceeds the single-level decode buffer limit");
+        }
+        return plan;
+      }
 
       loading = true;
       device.pushErrorScope("validation");
@@ -117,8 +136,7 @@ export async function createProgressiveTexture(remote, device) {
             const level = info.levels[index];
             const start = Number(BigInt(level.range.offset) - base);
             const encoded = data.subarray(start, start + Number(level.range.length));
-            const decoded = mip.decode_level(texture, index, encoded,
-              Math.min(decodedBudget, BUFFER_LIMIT));
+            const decoded = mip.decode_level(texture, index, encoded, maxDecodedLevelBytes);
             for (let layer = 0; layer < info.layers; layer++) {
               for (let face = 0; face < info.faces; face++) {
                 const copy = JSON.parse(mip.gpu_copy(texture, index, layer, face));

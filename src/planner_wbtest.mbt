@@ -33,3 +33,17 @@ test "a Zstd level is rejected by the decoded budget independently of its wire s
   assert_eq(preview.decoded_bytes, 20)
   assert_eq(preview.wire_bytes, 32)
 }
+
+///|
+test "single decoded buffer limit permits multi-mip batches and preserves the next cursor" {
+  let texture = open_bytes(sample_zstd())
+  let batch = texture.plan_batch(2, 200, 200, 200, max_decoded_level=16)
+  assert_eq(batch.requests[0].mips, [2, 1])
+  assert_eq(batch.next_mip, 0)
+  assert_eq(batch.decoded_bytes, 20)
+  let blocked = texture.plan_batch(0, 200, 200, 200, max_decoded_level=63)
+  assert_eq(blocked.requests.length(), 0)
+  assert_eq(blocked.next_mip, 0)
+  let allowed = texture.plan_batch(0, 200, 200, 200, max_decoded_level=64)
+  assert_eq(allowed.next_mip, -1)
+}
