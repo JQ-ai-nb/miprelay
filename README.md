@@ -6,9 +6,56 @@ MoonBit 核心负责格式解析、64 位文件区间、纹素块布局、调度
 
 ## 安装与验证 0.5.0
 
-[Mooncakes 0.5.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.5.0) 已发布。公开包包含 RGBA8 缩略层生成、图集矩形读取、压缩纹理批量提取及 WebGPU 缓冲区传输接口。在下游工程的 `moon.mod` 依赖中加入 `"JQ-ai-nb/miprelay@0.5.0"` 即可使用。
+[Mooncakes 0.5.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.5.0) 已发布。公开包包含 RGBA8 缩略层生成、图集矩形读取、压缩纹理批量提取及 WebGPU 缓冲区传输接口。
 
-如要验证安装，在本仓库根目录运行以下命令。脚本创建独立的 MoonBit 工程，从公开注册表安装指定版本，检查双层纹理的裁剪、缩略图像素和图集区域的字节。
+### 从空目录调用公开包
+
+准备 MoonBit 1.0 RC1 或兼容版本。在空目录中创建以下三个文件，生成并核对一张 2×2 RGBA8 纹理的 1×1 缩略层。
+
+`moon.mod`
+
+```
+name = "miprelay-demo/quickstart"
+```
+
+`moon.pkg`
+
+```
+import {
+  "JQ-ai-nb/miprelay/mipmap",
+}
+pkgtype(kind: "executable")
+supported_targets = "wasm-gc"
+```
+
+`main.mbt`
+
+```moonbit
+fn main {
+  let red = b"\xff\x00\x00\xff"
+  let pixels = red + red + red + red
+  let mips = @mipmap.generate_rgba8(2, 2, pixels) catch {
+    _ => abort("Could not generate mipmaps")
+  }
+  if mips.length() != 2 || mips[1] != red {
+    abort("Unexpected thumbnail pixels")
+  }
+  println("Verified 2x2 to 1x1 RGBA8")
+}
+```
+
+在该目录安装并运行。
+
+```sh
+moon add JQ-ai-nb/miprelay@0.5.0
+moon run . --target wasm-gc --deny-warn
+```
+
+成功时输出 `Verified 2x2 to 1x1 RGBA8`。
+
+### 验证发布包
+
+在 MipRelay 仓库根目录运行以下命令。脚本创建独立的 MoonBit 工程，从公开注册表安装指定版本，检查双层纹理的裁剪、缩略图像素和图集区域的字节。
 
 ```sh
 python tools/test-package.py --registry --registry-version 0.5.0

@@ -48,13 +48,16 @@ python tools/test-asset-pipeline.py
 | 只读取图集中的图标 | 测试在 5×3 基础层选中左上角坐标 (1,1)、大小 2×2 的区域，索引之后只读两段、每段 8 字节，输出与原图对应的四个像素逐字节相同 |
 | 从压缩文件取多项 | 将同一资产转为 ZLIB 后，选取第 2、0、2 级。只读两个压缩区间，合计解压 64 字节，中间的第 1 级未读取；输出保留重复项和原顺序 |
 
-要改用自己的文件，可使用以下三个命令。输入 `my.rgba` 须为紧密排列的 5×3 RGBA8 原始像素，输出请使用新文件名。
+要改用自己的文件，可在仓库根目录运行以下命令。输入 `my.rgba` 须为紧密排列的 5×3 RGBA8 原始像素（60 字节），输出请使用新文件名。
 
 ```sh
 node tools/miprelay.mjs make-mips my.rgba 5 3 srgb atlas.ktx2
 node tools/miprelay.mjs region-standard atlas.ktx2 0 0 0 0 1 1 2 2 tile.rgba
-node tools/miprelay.mjs batch-standard atlas.ktx2 parts.bin 2:0:0:0 0:0:0:0 2:0:0:0
+node tools/miprelay.mjs compress-standard atlas.ktx2 zlib 6 atlas-zlib.ktx2
+node tools/miprelay.mjs batch-standard atlas-zlib.ktx2 parts.bin 2:0:0:0 0:0:0:0 2:0:0:0
 ```
+
+区域读取会写出 16 字节的 `tile.rgba`。最后一条命令应报告 `requests` 为 `2`、`decodedBytes` 为 `64`，并按 mip 2、0、2 的顺序写出 68 字节的 `parts.bin`。
 
 GPU 使用者可在配有 WebGPU 的 Chromium 环境执行 `node tools/test-browser.mjs`。其中的回读用例用 1,284 字节的暂存缓冲上传两张 3×3 的 R8 图像，在 GPU 上独立替换第二层的一行，再将数据读回并核对全部 18 个字节。
 
