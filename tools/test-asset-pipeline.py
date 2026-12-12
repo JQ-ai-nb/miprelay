@@ -18,6 +18,44 @@ def call(*args, ok=True):
     return json.loads(result.stdout) if ok else result.stderr
 
 
+def verify_tiles(folder, texture, zlib, px):
+    zstd = folder / "atlas-zstd.ktx2"
+    call("compress-standard", texture, "zstd", 3, zstd)
+    # Two overlapping 2x2 tiles, a different mip between them, then a repeat.
+    keys = ["0:0:0:0:2:1:2:2", "2:0:0:0:0:0:1:1", "0:0:0:0:1:1:2:2"]
+    keys.append(keys[0])
+    raw = texture.read_bytes()
+    tail_at, = struct.unpack_from("<Q", raw, 80 + 2 * 24)
+    right = b"".join(px(x, y) for y in (1, 2) for x in (2, 3))
+    left = b"".join(px(x, y) for y in (1, 2) for x in (1, 2))
+    expected = right + raw[tail_at:tail_at + 4] + left + right
+    slices = [{"key": key, "offset": offset, "length": length}
+              for key, (offset, length) in zip(keys, [(0, 16), (16, 4), (20, 16), (36, 16)])]
+    for source in (texture, zlib, zstd):
+        output = folder / (source.stem + "-tiles.bin")
+        summary = call("tiles-standard", source, output, *keys)
+        assert output.read_bytes() == expected
+        assert summary["slices"] == slices and summary["bytes"] == len(expected)
+        if source == texture:
+            # Each base row contributes three distinct RGBA texels, plus one tail pixel.
+            requests, fetched, decoded = 3, 28, 0
+        else:
+            data = source.read_bytes()
+            fetched = sum(struct.unpack_from("<Q", data, 88 + 24 * i)[0] for i in (0, 2))
+            requests, decoded = 2, 64
+        assert (summary["requests"], summary["fetchedBytes"], summary["decodedBytes"]) == (
+            requests, fetched, decoded)
+        call("tiles-standard", source, output, keys[1], ok=False)
+        assert output.read_bytes() == expected
+
+    absent = folder / "rejected-tiles.bin"
+    for bad in ("0:0:0:0", "0:0:0:0:1:1:0:1", "0:0:0:0:4:2:2:1",
+                "0:0:0:0:4294967296:0:1:1", "0:0:0:0:-1:0:1:1"):
+        call("tiles-standard", zlib, absent, keys[0], bad, ok=False)
+        assert not absent.exists()
+    print("Four tiles: 52 output bytes from 28 raw bytes or two independently indexed ZLIB/Zstd frames")
+
+
 def verify(folder, ktx):
     raw, texture, tile = (folder / name for name in ("input.bin", "atlas.ktx2", "tile.bin"))
     width, height = 5, 3
@@ -45,6 +83,7 @@ def verify(folder, ktx):
     tail, zlib, out = (folder / n for n in ("tail.bin", "deflated.ktx2", "both.bin"))
     call("level-standard", texture, 2, tail)
     call("compress-standard", texture, "zlib", 6, zlib)
+    verify_tiles(folder, texture, zlib, px)
     result = call("batch-standard", zlib, out, "2:0:0:0", "0:0:0:0", "2:0:0:0")
     assert result["requests"] == 2 and result["decodedBytes"] == 64
     assert out.read_bytes() == tail.read_bytes() + base + tail.read_bytes()

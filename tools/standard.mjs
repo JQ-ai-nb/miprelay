@@ -107,14 +107,18 @@ function extractBlocks(fd, texture, info, level, layer, face, depth) {
 
 const batchSelectionLimit = 4096;
 
-function extractBatch(fd, texture, info, [output, ...keys]) {
-  const words = new Uint32Array(keys.length * 4);
+function extractBatch(fd, texture, info, [output, ...keys], tiles) {
+  const stride = tiles ? 8 : 4;
+  const words = new Uint32Array(keys.length * stride);
   for (const [i, key] of keys.entries()) {
     const parts = key.split(":");
-    if (parts.length !== 4) throw new Error("Expected MIP:LAYER:FACE:DEPTH_BLOCK");
-    words.set([natural(parts[0]), ...parts.slice(1).map(uint32Index)], i * 4);
+    if (parts.length !== stride) {
+      throw new Error("Expected MIP:LAYER:FACE:DEPTH_BLOCK" + (tiles ? ":X:Y:WIDTH:HEIGHT" : ""));
+    }
+    words.set([natural(parts[0]), ...parts.slice(1).map(uint32Index)], i * stride);
   }
-  const plan = mip.selection_plan(texture, words, decodedLimit);
+  const makePlan = tiles ? mip.tiles_plan : mip.selection_plan;
+  const plan = makePlan(texture, words, decodedLimit);
   const summary = JSON.parse(mip.selection_summary(plan, keys.length));
   const bytes = mip.selection_read(plan, (offset, length) =>
     readAt(fd, { offset: BigInt(offset), length: BigInt(length) }, decodedLimit));
@@ -153,7 +157,8 @@ const arities = {
 
 export function runStandard(args) {
   const [action, input, ...rest] = args;
-  const valid = action === "batch-standard"
+  const batch = action === "batch-standard" || action === "tiles-standard";
+  const valid = batch
     ? rest.length >= 2 && rest.length <= batchSelectionLimit + 1
     : Object.hasOwn(arities, action) && arities[action].includes(rest.length);
   if (!input || !valid) {
@@ -165,6 +170,7 @@ export function runStandard(args) {
       "node tools/miprelay.mjs level-standard INPUT MIP OUTPUT.bin",
       "node tools/miprelay.mjs extract-standard INPUT MIP LAYER FACE DEPTH OUTPUT.bin [--target TARGET]",
       "node tools/miprelay.mjs batch-standard INPUT OUTPUT.bin MIP:LAYER:FACE:DEPTH_BLOCK [...] (1 to 4096 selections)",
+      "node tools/miprelay.mjs tiles-standard INPUT OUTPUT.bin MIP:LAYER:FACE:DEPTH_BLOCK:X:Y:WIDTH:HEIGHT [...] (1 to 4096 tiles)",
       "node tools/miprelay.mjs transcode-standard INPUT TARGET OUTPUT.ktx2",
       "node tools/miprelay.mjs compress-standard INPUT raw|zstd|zlib LEVEL OUTPUT.ktx2",
       "node tools/miprelay.mjs encode-standard INPUT basis-lz|uastc OUTPUT.ktx2",
@@ -178,7 +184,7 @@ export function runStandard(args) {
     if (!stat.isFile()) throw new Error("Input must be a regular file");
     const { texture, info } = readStandard(fd, stat.size);
     if (action === "region-standard") return extractRegion(fd, texture, info, rest);
-    if (action === "batch-standard") return extractBatch(fd, texture, info, rest);
+    if (batch) return extractBatch(fd, texture, info, rest, action === "tiles-standard");
     if (action === "inspect-standard") {
       console.log(JSON.stringify(info, null, 2));
       return;

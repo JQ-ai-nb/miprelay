@@ -38,7 +38,7 @@ node tools/miprelay.mjs validate-standard tail-rgba.ktx2
 
 测试覆盖 17 种有效样本、三类结构错误和一类 VkFormat／typeSize 语义错误。互通测试生成可由独立 Khronos 工具读取的样本，检查原文件和重写产物、比较保留层的编码字节，并核对提取或转码后的纹素。3D 数组用可审计的体纹理样本合成，Khronos 的验证报告只允许 GPU API 支持警告，提取结果与原始层／切片字节直接比对。浏览器测试验证二维首画面、补载和文件版本一致性。
 
-无损输出测试将运行端的 `MIPRELAY_KTX` 指到不存在的文件，然后由测试侧的 Khronos 工具校验输出并比较原始纹素。覆盖 RGB8、3D、数组和 UASTC，以及丢失平面尺寸字段的旧式 ZLIB 与 UASTC 样例。`test-package.py` 解包实际交付 ZIP 并在独立的 MoonBit 模块中导入三个公开包，检查源码、许可证和示例完整性。
+无损输出测试将运行端的 `MIPRELAY_KTX` 指到不存在的文件，然后由测试侧的 Khronos 工具校验输出并比较原始纹素。覆盖 RGB8、3D、数组和 UASTC，以及丢失平面尺寸字段的旧式 ZLIB 与 UASTC 样例。`test-package.py` 解包实际交付 ZIP，在独立的 MoonBit 模块中导入根包、`standard`、`transform` 和 `mipmap`，检查源码、许可证和示例完整性。
 
 ## 边界复现
 

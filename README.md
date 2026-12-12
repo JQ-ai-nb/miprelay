@@ -111,6 +111,8 @@ python tools/test-interop.py --ktx ktx
 
 ## 库接口
 
+源码版 0.6.0 新增 `@transform.plan_regions` 和命令 `tiles-standard`，可以一次提取多块图标。Raw 只读选区并集，Zstd 和 ZLIB 对同一 mip 只解压一次。重复图标会按传入顺序重复输出。[用同一张图集比较两种读法](docs/reproduce.md#批量读取重叠图标)。上面的公开包 0.5.0 仍使用单矩形接口。
+
 - 容器接口 `JQ-ai-nb/miprelay/standard` 负责 64 位 mip 索引、DFD、SGD 和子资源区间。变换接口 `JQ-ai-nb/miprelay/transform` 负责有界的逐层解压、mip 裁剪以及 Raw／Zstd／ZLIB 转换。
 - `plan_raw_region` 可以选中一张图集里的矩形。命令行 `batch-standard` 读取未超压缩纹理时走精确区间；遇到 Zstd 或 ZLIB 时按选中的 mip 读取，同一层只解压一次。[批量提取示例](docs/reproduce.md#从立方体数组按指定顺序取面)
 - `JQ-ai-nb/miprelay/mipmap` 可从原始 RGBA8 生成完整缩略层链，也能逐级输出。`Format::staging_layout` 可把紧密排列的纹素块转换为 WebGPU 命令编码器的带行填充数据，并从 GPU 回读结果中去除填充。[运行资产处理用例](docs/reproduce.md#运行源码版的资产处理用例)

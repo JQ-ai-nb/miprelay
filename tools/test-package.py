@@ -14,6 +14,7 @@ EXPECTED = "MipRelay: read one ZLIB mip and verified the 1x1 Raw thumbnail (4 by
 CHECK = "Consumer: 3x2 two-layer RGBA8 -> ZLIB -> cropped Zstd, both layers match"
 SPARSE_CHECK = "Consumer: three selections, one raw file read, original layer order preserved"
 ASSET_CHECK = "Consumer: generated two thumbnails, read one compressed frame, staged a 2x2 atlas tile"
+TILE_CHECK = "Consumer: three overlapping tiles, one ZLIB frame, 24 ordered bytes"
 
 
 def consumer_manifest(*, with_transform, with_mipmap=False):
@@ -136,6 +137,39 @@ fn main {
 """
 
 
+TILE_SOURCE = r"""
+fn verify() -> Unit raise {
+  let raw = @miprelay.write_rgba8(3, 1, [b"abcdefghijkl"])
+  let file = @transform.rebuild(raw, encoding=Zlib(6))
+  let image = @standard.open_bytes(file)
+  let key : @standard.SubresourceKey = { mip: 0, layer: 0U, face: 0U, depth_block: 0U }
+  let left : @transform.RegionSelection = {
+    key, rect: { x: 0U, y: 0U, width: 2U, height: 1U },
+  }
+  let right : @transform.RegionSelection = {
+    key, rect: { x: 1U, y: 0U, width: 2U, height: 1U },
+  }
+  let plan = @transform.plan_regions(
+    image, [right, left, right], decoded_limit=12, output_limit=24, max_requests=1,
+  )
+  let mut reads = 0
+  let result = plan.execute(span => {
+    reads += 1
+    assert_eq(span, image.level(0).span)
+    let at = span.offset.to_int()
+    file[at:at + span.length.to_int()].to_owned()
+  })
+  assert_eq(reads, 1)
+  assert_eq(plan.decoded_bytes, 12)
+  assert_eq(result, b"efghijklabcdefghefghijkl")
+}
+fn main {
+  verify() catch { err => abort(@debug.to_string(err)) }
+  println("Consumer: three overlapping tiles, one ZLIB frame, 24 ordered bytes")
+}
+"""
+
+
 def run_consumer(consumer, expected):
     result = subprocess.run(["moon", "run", ".", "--target", "wasm-gc", "--deny-warn"],
                             cwd=consumer, capture_output=True, encoding="utf-8", errors="replace")
@@ -233,6 +267,10 @@ def main():
                 consumer_manifest(with_transform=True, with_mipmap=True), encoding="utf-8")
             (consumer / "main.mbt").write_text(ASSET_SOURCE, encoding="utf-8")
             run_consumer(consumer, ASSET_CHECK)
+        if version_tuple >= (0, 6, 0):
+            (consumer / "moon.pkg").write_text(consumer_manifest(with_transform=True), encoding="utf-8")
+            (consumer / "main.mbt").write_text(TILE_SOURCE, encoding="utf-8")
+            run_consumer(consumer, TILE_CHECK)
         if registry:
             path = consumer / ".mooncakes" / "JQ-ai-nb" / "miprelay" / "moon.mod"
             if not path.is_file() or version_of(path) != version:

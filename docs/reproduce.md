@@ -61,6 +61,18 @@ node tools/miprelay.mjs batch-standard atlas-zlib.ktx2 parts.bin 2:0:0:0 0:0:0:0
 
 GPU 使用者可在配有 WebGPU 的 Chromium 环境执行 `node tools/test-browser.mjs`。其中的回读用例用 1,284 字节的暂存缓冲上传两张 3×3 的 R8 图像，在 GPU 上独立替换第二层的一行，再将数据读回并核对全部 18 个字节。
 
+### 批量读取重叠图标
+
+使用 0.6.0 源码构建 JS 后，沿用上一节生成的两个文件。在第 0 级选两个重叠的 2×2 图标，中间插入第 2 级缩略图，最后重复第一个图标。参数依次是 `mip:层:面:深度块:x:y:宽:高`，矩形坐标和宽高以纹素计。
+
+```sh
+node tools/miprelay.mjs tiles-standard atlas.ktx2 raw-tiles.bin 0:0:0:0:2:1:2:2 2:0:0:0:0:0:1:1 0:0:0:0:1:1:2:2 0:0:0:0:2:1:2:2
+node tools/miprelay.mjs tiles-standard atlas-zlib.ktx2 zlib-tiles.bin 0:0:0:0:2:1:2:2 2:0:0:0:0:0:1:1 0:0:0:0:1:1:2:2 0:0:0:0:2:1:2:2
+python -c "from pathlib import Path; a=Path('raw-tiles.bin').read_bytes(); assert len(a)==52 and a==Path('zlib-tiles.bin').read_bytes() and a[:16]==a[-16:]"
+```
+
+两次输出均按 16、4、16、16 字节拼接。索引解析后，Raw 读取 3 段、合计 28 字节。ZLIB 读取 2 段、解压 64 字节。二者都跳过第 1 级。用 `python tools/test-asset-pipeline.py` 可以额外核对 Zstd、原始像素和失败时的文件保护。
+
 ## 观察预算对真实下载的影响
 
 [观看 30 秒 Chromium 实录（MP4）](media/miprelay-0.5.0-budget.mp4)。视频在本地运行仓库的 Zstd 样例，屏幕上的请求计数只统计每次点击后向纹理文件发出的 HTTP Range 请求，首屏已读取的字节另外显示。下表给出复现时可以逐项核对的结果。

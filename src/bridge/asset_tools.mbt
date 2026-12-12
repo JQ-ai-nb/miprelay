@@ -1,22 +1,27 @@
 ///|
+fn selection_key(
+  words : FixedArray[UInt32],
+  at : Int32,
+) -> @standard.SubresourceKey {
+  if words[at] > 0x7fff_ffffU {
+    abort("Mip index exceeds Int32")
+  }
+  {
+    mip: words[at].reinterpret_as_int(),
+    layer: words[at + 1],
+    face: words[at + 2],
+    depth_block: words[at + 3],
+  }
+}
+
+///|
 fn selection_keys(
   words : FixedArray[UInt32],
 ) -> Array[@standard.SubresourceKey] {
   if words.length() % 4 != 0 || words.length() > 4 * 4096 {
     abort("Expected at most 4096 mip/layer/face/depth tuples")
   }
-  Array::makei(words.length() / 4, i => {
-    let at = 4 * i
-    if words[at] > 0x7fff_ffffU {
-      abort("Mip index exceeds Int32")
-    }
-    {
-      mip: words[at].reinterpret_as_int(),
-      layer: words[at + 1],
-      face: words[at + 2],
-      depth_block: words[at + 3],
-    }
-  })
+  Array::makei(words.length() / 4, i => selection_key(words, 4 * i))
 }
 
 ///|
@@ -75,6 +80,42 @@ pub fn selection_plan(
   @transform.plan_selections(
     texture,
     selection_keys(words),
+    output_limit=limit,
+    decoded_limit=limit,
+    wire_limit=limit,
+  ) catch {
+    e => abort(@debug.to_string(e))
+  }
+}
+
+///|
+#export_name("tiles_plan")
+pub fn tiles_plan(
+  texture : @standard.Container,
+  words : FixedArray[UInt32],
+  limit : Int32,
+) -> @transform.SelectionPlan {
+  if words.length() % 8 != 0 || words.length() > 8 * 4096 {
+    abort("Expected at most 4096 tile selections of eight integers each")
+  }
+  let tiles : Array[@transform.RegionSelection] = Array::makei(
+    words.length() / 8,
+    i => {
+      let at = i * 8
+      {
+        key: selection_key(words, at),
+        rect: {
+          x: words[at + 4],
+          y: words[at + 5],
+          width: words[at + 6],
+          height: words[at + 7],
+        },
+      }
+    },
+  )
+  @transform.plan_regions(
+    texture,
+    tiles,
     output_limit=limit,
     decoded_limit=limit,
     wire_limit=limit,
