@@ -145,6 +145,43 @@ test "PVRTC word footprints validate small mips and array layers" {
 }
 
 ///|
+test "PVRTC1 logical dimensions are checked separately from word counts" {
+  // These edits keep exactly the same encoded word counts as 4x4. Length
+  // checks alone cannot distinguish the invalid PVRTC1 inputs.
+  for scheme in [0UL, 2UL, 3UL] {
+    for size in [(1UL, 1UL), (8UL, 4UL), (3UL, 4UL), (4UL, 3UL)] {
+      let (w, h) = size
+      let data = @base64.decode(pvrtc1_prefix).to_array()
+      overwrite_le(data, 20, w, 4)
+      overwrite_le(data, 24, h, 4)
+      overwrite_le(data, 44, scheme, 4)
+      if scheme != 0 {
+        overwrite_le(data, 80, 196, 8)
+      }
+      let len = if scheme == 0 { 232UL } else { 228UL }
+      let parsed = Ok(open_prefix(Bytes::from_array(data), len)) catch {
+        error => Err(error)
+      }
+      if w == 3 || h == 3 {
+        assert_true(
+          parsed
+          is Err(Invalid("PVRTC1 width and height must be powers of two")),
+        )
+      } else {
+        assert_true(parsed is Ok(_))
+      }
+    }
+  }
+  let data = @base64.decode(pvrtc2_prefix).to_array()
+  overwrite_le(data, 20, 3, 4)
+  overwrite_le(data, 24, 7, 4)
+  overwrite_le(data, 88, 16, 8)
+  overwrite_le(data, 96, 16, 8)
+  let t = open_prefix(Bytes::from_array(data), 216)
+  assert_eq(t.level(0).decoded_bytes, 16UL)
+}
+
+///|
 test "PVRTC uses its known word size for legacy supercompression" {
   // Structural checks inspect the metadata prefix only. Payload decompression
   // is separate. The logical first mip has only one texel block along each axis.

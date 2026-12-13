@@ -125,16 +125,23 @@ python tools/test-interop.py --ktx ktx
 
 ## 验证与来源
 
+在仓库根目录执行。安装与当前平台匹配的 C 工具链后可运行 native 测试。Windows 需要 MSVC 和 Windows SDK，见 [Windows 原生测试](docs/reproduce.md#windows-原生测试)。外部互通测试还需 Node.js、Python 3 和 Khronos KTX-Software。
+
 ```sh
 moon fmt --check
 moon check --target wasm-gc --deny-warn
 moon test --target wasm --deny-warn
 moon test --target wasm-gc --deny-warn
 moon test --target js --deny-warn
+moon test --target native --deny-warn
+moon build --target js --release --deny-warn
 python tools/test-interop.py --ktx ktx
 python tools/test-standards.py --ktx ktx
+python tools/test-pvrtc.py --ktx ktx
 python tools/test-package.py
 ```
+
+对含小尺寸 PVRTC1 层的文件，`compress-standard ... --verify` 会在写出新文件前逐级比对纹理块，并用 Khronos 校验副本。原文件的严格校验结果会保留。[复现 PVRTC1 兼容导出](docs/ktx2-conformance.md#小尺寸-pvrtc1-的兼容导出)
 
 Chromium 集成测试使用 Playwright 并需要启用 WebGPU 的适配器。安装 Playwright 和 Chromium 后执行 `node tools/test-browser.mjs`。测试也可以通过 `MIPRELAY_PLAYWRIGHT` 和 `MIPRELAY_CHROMIUM` 指定现有安装。
 

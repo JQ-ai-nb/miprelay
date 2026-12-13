@@ -47,6 +47,7 @@ function tool(args) {
   if (result.status !== 0) {
     throw new Error(result.stderr.trim() || result.stdout.trim() || "Khronos ktx failed");
   }
+  return result.stdout;
 }
 
 function outputFromTool(args, output, validate) {
@@ -91,6 +92,73 @@ function decodeLevel(fd, texture, info, level) {
   const encoded = readAt(fd,
     { offset: BigInt(entry.byteOffset), length: BigInt(entry.byteLength) }, fileLimit);
   return mip.standard_decode_mip(texture, level, encoded, decodedLimit);
+}
+
+// Supercompression moves levels and changes their encoded lengths. Check the
+// decoded payloads against the input snapshot, including the last tiny mip.
+function verifyRecompression(original, encoded, scheme) {
+  function index(bytes) {
+    const texture = mip.standard_open(bytes, String(bytes.length), metadataLimit);
+    const info = JSON.parse(mip.standard_info(texture));
+    function decoded(i) {
+      const level = info.levels[i];
+      const pos = Number(level.byteOffset);
+      return mip.standard_decode_mip(texture, i,
+        bytes.subarray(pos, pos + Number(level.byteLength)), decodedLimit);
+    }
+    return { info, decoded };
+  }
+  const before = index(original);
+  const after = index(encoded);
+  const fields = ["vkFormat", "typeSize", "width", "height", "depth", "layers", "faces", "levelCount", "blockDepth"];
+  if (after.info.supercompressionScheme !== scheme ||
+      fields.some(field => before.info[field] !== after.info[field])) {
+    throw new Error("Recompression changed the image layout or used the wrong scheme");
+  }
+  for (let i = 0; i < before.info.levels.length; ++i) {
+    if (Buffer.compare(before.decoded(i), after.decoded(i)) !== 0) {
+      throw new Error(`Recompression changed the block bytes of mip ${i}`);
+    }
+  }
+  return before.info.levels.length;
+}
+
+function writeVerifiedCopy(original, encoded, scheme, output) {
+  const verifiedLevels = verifyRecompression(original, encoded, scheme);
+  const dir = mkdtempSync(join(tmpdir(), "miprelay-verify-"));
+  const staged = join(dir, "candidate.ktx2");
+  try {
+    writeFileSync(staged, encoded, { flag: "wx" });
+    const report = JSON.parse(tool(["validate", "--format", "json", staged]));
+    if (report?.valid !== true || !Array.isArray(report.messages) ||
+        report.messages.some(m => m.type === "error")) {
+      throw new Error("Khronos did not confirm the staged KTX2 file");
+    }
+    copyFileSync(staged, output, constants.COPYFILE_EXCL);
+    console.log(JSON.stringify({ bytes: encoded.length, verifiedLevels, validator: "ktx validate" }));
+  } finally {
+    if (existsSync(staged)) unlinkSync(staged);
+    rmdirSync(dir);
+  }
+}
+
+function validateFile(path, info) {
+  try {
+    tool(["validate", path]);
+  } catch (err) {
+    // Preserve the validator's diagnostic and a failing exit status. A Zstd copy
+    // needs its own validation and must never count as a pass for this file.
+    const rawPvrtc1 = info.supercompressionScheme === 0 &&
+      [1000054000, 1000054001, 1000054004, 1000054005].includes(info.vkFormat);
+    const wordWidth = info.vkFormat % 2 === 0 ? 8 : 4;
+    if (rawPvrtc1 && info.levels.some(m => m.width <= wordWidth || m.height <= 4) &&
+        /error-400[56]\b/.test(err.message)) {
+      throw new Error(err.message + "\nSmall PVRTC1 mips require at least 2x2 words. " +
+        "KTX-Software 4.4.2 can report shorter Raw lengths. To verify a separate lossless copy, use:\n" +
+        "node tools/miprelay.mjs compress-standard INPUT zstd 3 NEW.ktx2 --verify");
+    }
+    throw err;
+  }
 }
 
 function extractBlocks(fd, texture, info, level, layer, face, depth) {
@@ -151,7 +219,7 @@ const arities = {
   "region-standard": [9],
   "extract-standard": [5, 7],
   "transcode-standard": [2],
-  "compress-standard": [3],
+  "compress-standard": [3, 4],
   "encode-standard": [2],
 };
 
@@ -172,7 +240,7 @@ export function runStandard(args) {
       "node tools/miprelay.mjs batch-standard INPUT OUTPUT.bin MIP:LAYER:FACE:DEPTH_BLOCK [...] (1 to 4096 selections)",
       "node tools/miprelay.mjs tiles-standard INPUT OUTPUT.bin MIP:LAYER:FACE:DEPTH_BLOCK:X:Y:WIDTH:HEIGHT [...] (1 to 4096 tiles)",
       "node tools/miprelay.mjs transcode-standard INPUT TARGET OUTPUT.ktx2",
-      "node tools/miprelay.mjs compress-standard INPUT raw|zstd|zlib LEVEL OUTPUT.ktx2",
+      "node tools/miprelay.mjs compress-standard INPUT raw|zstd|zlib LEVEL OUTPUT.ktx2 [--verify]",
       "node tools/miprelay.mjs encode-standard INPUT basis-lz|uastc OUTPUT.ktx2",
     ].join("\n"));
   }
@@ -218,7 +286,10 @@ export function runStandard(args) {
       return;
     }
     if (action === "compress-standard") {
-      const [codec, level, output] = rest;
+      const [codec, level, output, option] = rest;
+      if (output === "--verify" || (option !== undefined && option !== "--verify")) {
+        throw new Error("Expected OUTPUT.ktx2 followed by optional --verify");
+      }
       const n = natural(level);
       const modes = { raw: 0, zstd: 2, zlib: 3 };
       const valid = codec === "raw" ? n === 0 :
@@ -226,13 +297,14 @@ export function runStandard(args) {
       if (!valid) throw new Error("Use raw 0, zstd 1–22 or zlib 1–9");
       const bytes = readAt(fd, { offset: 0n, length: stat.size }, fileLimit);
       const encoded = mip.standard_recompress(bytes, modes[codec], n);
+      if (option === "--verify") return writeVerifiedCopy(bytes, encoded, modes[codec], output);
       writeFileSync(output, encoded, { flag: "wx" });
       console.log(JSON.stringify({ bytes: encoded.length }));
       return;
     }
     if (stat.size > BigInt(fileLimit)) throw new Error("File exceeds the Khronos adapter byte budget");
     if (action === "validate-standard") {
-      tool(["validate", path]);
+      validateFile(path, info);
       console.log(JSON.stringify({ valid: true }));
     } else if (action === "extract-standard") {
       const [mip, layer, face, depth, output, option, target] = rest;

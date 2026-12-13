@@ -52,4 +52,25 @@ node tools/miprelay.mjs validate-standard tail-rgba.ktx2
 | PVRTC 容器布局 | `python tools/test-pvrtc.py --ktx ktx`，另有 `moon test src/standard --target wasm-gc --deny-warn` | 核对 PVRTC1 两个方向各至少两个 64 位编码字的规则，以及 PVRTC2 的实际块数。若 mip 索引给出的长度与布局不符，容器读取应失败。[Khronos Data Format 1.4 第 24 章](https://registry.khronos.org/DataFormat/specs/1.4/dataformat.1.4.html) |
 | 中断与恢复 | `node tools/test-browser.mjs`，需启用 WebGPU 的 Chromium 与 Playwright | 检查单级超限后旧预览仍可使用，并在分批请求中断后从上次成功的游标恢复 |
 
-KTX-Software v4.4.2 的 `ktx create` 对 4 × 4 PVRTC1 输出 32 字节，但同版本的 `ktx validate` 对该小尺寸报告 4005 和 4006。容器库按 Data Format 的最小编码字数读写。小尺寸 PVRTC1 的独立验证有此限制，这项测试也不验证 PVRTC 像素解码或 GPU 上传。HTTP 验证器的资源作用域见 [RFC 9110 §8.8.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8.1)。
+HTTP 验证器的资源作用域见 [RFC 9110 §8.8.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8.1)。
+
+## 小尺寸 PVRTC1 的兼容导出
+
+[KTX 的尺寸规则](https://github.khronos.org/KTX-Specification/ktxspec.v2.html#dimensions)要求 PVRTC1 的宽和高分别为 2 的幂。[Khronos Data Format 第 24 章](https://registry.khronos.org/DataFormat/specs/1.4/dataformat.1.4.html#PVRTC)规定 PVRTC1 在两个方向上各至少存储两个 64 位编码字，因此 4×4 乃至 1×1 的单幅图像都需要至少 32 字节。PVRTC2 没有这项最小块数要求。
+
+KTX-Software v4.4.2 的 `ktx create` 会为 4×4 PVRTC1 写出 32 字节。[同版校验器](https://github.com/KhronosGroup/KTX-Software/blob/v4.4.2/tools/ktx/validate.cpp#L602-L613)对未超压缩的文件按 8 字节计算，导致 4005 和 4006，多级纹理还可能出现 4004。`validate-standard` 保留失败状态。遇到类似报错时仍需排查真实的偏移和长度错误，不能直接忽略错误码或截断原数据。
+
+可交付 Zstd 或 ZLIB 文件时，保留原件并导出新的 KTX2。以下命令使用前面构建的 JS 和 PATH 中的 `ktx`，请在没有同名文件的工作目录运行。
+
+```sh
+python -c "from pathlib import Path; Path('words.bin').open('xb').write(bytes(range(32)))"
+ktx create --raw --width 4 --height 4 --format PVRTC1_2BPP_UNORM_BLOCK_IMG words.bin small.ktx2
+node tools/miprelay.mjs compress-standard small.ktx2 zstd 3 checked.ktx2 --verify
+ktx validate checked.ktx2
+ktx extract --raw --level 0 checked.ktx2 decoded.bin
+python -c "from pathlib import Path; assert Path('decoded.bin').read_bytes()==Path('words.bin').read_bytes()"
+```
+
+`--verify` 对比容器尺寸、格式、层数和逐级解压后的块字节，再要求 `ktx validate` 对暂存副本返回成功。成功时报告 `verifiedLevels`，这里应为 1。校验失败或目标已存在时不会覆盖目标。缺少 `ktx` 时可用 `MIPRELAY_KTX` 指定其路径。不带 `--verify` 的普通无损重封装仍可独立运行。
+
+`python tools/test-pvrtc.py --ktx ktx` 另用 Khronos 从 2bpp、4bpp、线性和 sRGB 的五级副本中逐级提取块数据，与各级的输入字节比对。该检验覆盖容器与无损重封装，未检验颜色解码、GPU 上传或必须使用 Raw 的下游应用。

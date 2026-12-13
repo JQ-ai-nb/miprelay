@@ -67,6 +67,16 @@ fn read_descriptor(
   if is_pvrtc(header.vk_format) {
     let expected_model = if is_pvrtc1(header.vk_format) { 164U } else { 165U }
     let expected_width = if (header.vk_format & 1U) == 0 { 8U } else { 4U }
+    // KTX 2.0, Dimensions. This constraint applies to logical image sizes,
+    // independently of the minimum physical footprint of two words per axis.
+    if is_pvrtc1(header.vk_format) &&
+      (
+        header.height == 0 ||
+        (header.width & (header.width - 1U)) != 0 ||
+        (header.height & (header.height - 1U)) != 0
+      ) {
+      raise Invalid("PVRTC1 width and height must be powers of two")
+    }
     if descriptor.color_model != expected_model ||
       descriptor.block_width != expected_width ||
       descriptor.block_height != 4 ||
