@@ -102,6 +102,19 @@ node tools/serve.mjs 8080
 - 如已安装 Playwright 及支持 WebGPU、BC3 的 Chromium，运行 `node tools/test-browser.mjs`。浏览器用例观察实际网络请求，并抽取屏幕上的像素与样例纹素换算的颜色逐点比较。
 - [公开包复验工作流](../.github/workflows/registry-consumer.yml)在 Linux、macOS、Windows 上分别创建新的匿名 MoonBit 环境，默认安装 0.5.0，并用 Wasm-GC 运行独立消费工程。需要比较历史版本时可以修改版本输入。该工作流只读，没有发布步骤。
 
+## Windows 原生测试
+
+在 Windows x64 上安装 MoonBit、Visual Studio Build Tools 的“使用 C++ 的桌面开发”组件及 Windows SDK。打开 x64 开发者 PowerShell，在仓库根目录运行以下命令。`MOON_CC` 只对当前 PowerShell 会话生效。在同时安装了 MinGW 的环境中，显式指定 `cl.exe` 可避免选错 C 编译器。
+
+```powershell
+$env:MOON_CC = 'cl.exe'
+moon update
+moon check --target native --deny-warn
+moon test --target native --deny-warn
+```
+
+若使用独立解压的 MSVC，可将 `MOON_CC` 改为 `cl.exe` 的绝对路径。需要同时配置该工具链的 `PATH`、`INCLUDE`、`LIB`，并保证 `lib.exe`、`link.exe` 来自对应的 x64 目录。参见 [Moon 的编译器选择逻辑](https://github.com/moonbitlang/moon/blob/ccd306a/crates/moonutil/src/compiler_flags.rs#L821-L840) 和 [Microsoft 命令行构建说明](https://learn.microsoft.com/cpp/build/building-on-the-command-line)。[CI 配置](../.github/workflows/ci.yml) 包含独立的 Windows MSVC 测试任务。
+
 ## 历史版本
 
 [0.3.0 的发布源码与当时的验证记录](https://github.com/JQ-ai-nb/miprelay/tree/dadca6323ab019bd70f59c06cad84ebd7f536079)仍可查阅。[0.3.0 三平台安装结果](https://github.com/JQ-ai-nb/miprelay/actions/runs/48737799100)

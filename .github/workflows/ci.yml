@@ -7,6 +7,35 @@ permissions:
   contents: read
 
 jobs:
+  windows-native:
+    name: Windows native (MSVC)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install MoonBit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:MOON_HOME = Join-Path $env:RUNNER_TEMP 'moonbit'
+          $installer = Join-Path $env:RUNNER_TEMP 'install-moonbit.ps1'
+          Invoke-WebRequest -Uri 'https://cli.moonbitlang.com/install/powershell.ps1' -OutFile $installer
+          & $installer
+          "MOON_HOME=$env:MOON_HOME" >> $env:GITHUB_ENV
+          (Join-Path $env:MOON_HOME 'bin') >> $env:GITHUB_PATH
+      - run: moon version --all
+      - run: moon update
+      - name: Check and test with the runner's Visual C++ toolchain
+        shell: pwsh
+        env:
+          MOON_CC: cl.exe
+        run: |
+          moon check --target native --deny-warn
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          moon test --target native --deny-warn
+
   validate:
     runs-on: ubuntu-latest
     steps:
