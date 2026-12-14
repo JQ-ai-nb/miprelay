@@ -1,24 +1,24 @@
 # MipRelay 复现指南
 
-## 从公开注册表验证 0.5.0
+## 从公开注册表验证 0.6.0
 
-准备 MoonBit 1.0 RC1 或兼容版本、Python 3、Git 和网络。已有仓库时，在根目录执行最后一行即可。要从头复核，可在空目录按顺序运行，固定到 [0.5.0 的发布源码](https://github.com/JQ-ai-nb/miprelay/tree/9981c8eca44228e877a673a8a1dc9b51fec5719a)。
+准备 MoonBit 1.0 RC1 或兼容版本、Python 3、Git 和网络。使用当前主分支时，在仓库根目录执行最后一行即可。要从头复核，可在空目录按顺序运行，固定到 [0.6.0 的发布源码](https://github.com/JQ-ai-nb/miprelay/tree/17e2bb8e4d7cde93d4b05568b067a5c5e0c37cf2)。发布快照中的 README 仍显示旧版安装命令，安装 0.6.0 请使用下方命令或[主分支的最小示例](https://github.com/JQ-ai-nb/miprelay/blob/main/README.md#从空目录调用公开包)。
 
 ```sh
 git clone https://github.com/JQ-ai-nb/miprelay.git miprelay-release
 cd miprelay-release
-git checkout --detach 9981c8eca44228e877a673a8a1dc9b51fec5719a
-python tools/test-package.py --registry --registry-version 0.5.0
+git checkout --detach 17e2bb8e4d7cde93d4b05568b067a5c5e0c37cf2
+python tools/test-package.py --registry --registry-version 0.6.0
 ```
 
-验证程序在临时目录创建独立模块，从公开注册表安装 [JQ-ai-nb/miprelay@0.5.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.5.0)。它用自备像素检查双层纹理的 ZLIB／Zstd 转换、重复选择时的输出顺序、缩略图字节和 2×2 图集区域的 GPU 暂存布局。成功时末尾会显示以下两行。
+验证程序在临时目录创建独立模块，从公开注册表安装 [JQ-ai-nb/miprelay@0.6.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.6.0)。它检查双层纹理的 ZLIB／Zstd 转换、重复选择时的输出顺序、缩略图字节和 2×2 图集区域的 GPU 暂存布局。最后一个用例从 3×1 的 RGBA8 图集中按右、左、右的顺序取三个 2×1 矩形，核对只读一帧 ZLIB、解压 12 字节、按序输出 24 字节。成功时标准输出的最后两行如下。
 
 ```text
-Consumer: generated two thumbnails, read one compressed frame, staged a 2x2 atlas tile
-Verified JQ-ai-nb/miprelay@0.5.0 from the public registry
+Consumer: three overlapping tiles, one ZLIB frame, 24 ordered bytes
+Verified JQ-ai-nb/miprelay@0.6.0 from the public registry
 ```
 
-[发布提交的 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/48739613977) 在 JS、Wasm、Wasm-GC 和 Linux native 上各通过 63/63 项测试。[公开包安装验证](https://github.com/JQ-ai-nb/miprelay/actions/runs/48764990968) 在 Windows、Linux 和 macOS 三个宿主上分别用 Wasm-GC 运行独立工程。公开 ZIP 的 SHA-256 为 `238eb4ffb72027a1e4cdf5480959a415d19ba5b9a4458581bf9858a6a15261cf`。
+[发布提交的 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/49307034255) 在 Linux 的 JS、Wasm、Wasm-GC、Native 和 Windows 的 MSVC Native 上各通过 71/71 项测试。[公开包安装验证](https://github.com/JQ-ai-nb/miprelay/actions/runs/49308683435) 在 Windows、Linux 和 macOS 上分别匿名安装 0.6.0，并用 Wasm-GC 运行独立工程。公开 ZIP 的 SHA-256 为 `ba4a5740dd7a0fc7c263e177a1470aded6397106c204f62c488dbff241f0ed58`。
 
 ## 从立方体数组按指定顺序取面
 
@@ -48,7 +48,13 @@ python tools/test-asset-pipeline.py
 | 只读取图集中的图标 | 测试在 5×3 基础层选中左上角坐标 (1,1)、大小 2×2 的区域，索引之后只读两段、每段 8 字节，输出与原图对应的四个像素逐字节相同 |
 | 从压缩文件取多项 | 将同一资产转为 ZLIB 后，选取第 2、0、2 级。只读两个压缩区间，合计解压 64 字节，中间的第 1 级未读取；输出保留重复项和原顺序 |
 
-要改用自己的文件，可在仓库根目录运行以下命令。输入 `my.rgba` 须为紧密排列的 5×3 RGBA8 原始像素（60 字节），输出请使用新文件名。
+输入 `my.rgba` 须为紧密排列的 5×3 RGBA8 原始像素（60 字节）。没有自己的图像时，可在仓库根目录生成一份固定样本。若文件已存在，示例会停止并保留原文件。
+
+```sh
+python -c "from pathlib import Path; Path('my.rgba').open('xb').write(bytes(range(60)))"
+```
+
+在同一目录执行以下命令，输出请使用新文件名。
 
 ```sh
 node tools/miprelay.mjs make-mips my.rgba 5 3 srgb atlas.ktx2
@@ -75,7 +81,7 @@ python -c "from pathlib import Path; a=Path('raw-tiles.bin').read_bytes(); asser
 
 ## 观察预算对真实下载的影响
 
-[观看 30 秒 Chromium 实录（MP4）](media/miprelay-0.5.0-budget.mp4)。视频在本地运行仓库的 Zstd 样例，屏幕上的请求计数只统计每次点击后向纹理文件发出的 HTTP Range 请求，首屏已读取的字节另外显示。下表给出复现时可以逐项核对的结果。
+[观看 30 秒 Chromium 实录（录于 0.5.0）](media/miprelay-0.5.0-budget.mp4)。视频在本地运行仓库的 Zstd 样例，屏幕上的请求计数只统计每次点击后向纹理文件发出的 HTTP Range 请求，首屏已读取的字节另外显示。下表给出复现时可以逐项核对的结果。
 
 本段使用包含“按预算加载一批”按钮的源码版本。在该工作目录执行以下命令，需要 Node.js 22+ 和支持 WebGPU 的 Chromium。
 
@@ -100,7 +106,7 @@ node tools/serve.mjs 8080
 - 运行 `moon test --target wasm-gc --deny-warn`。当前源码还会用带填充间隙的 R8 纹理检查分段读取，用尺寸不规则的双层体纹理检查裁剪后每一层和深度切片的字节。可切换 `js`、`wasm`、`native` 目标，native 需要该平台支持的 C 工具链。
 - 如已安装 Khronos KTX-Software 4.4.2 并完成前面的 JS 构建，运行 `python tools/test-standards.py --ktx ktx`，可复查 17 类输入的容器及重组结果。Basis 像素转码的外部依赖和 PVRTC1 小尺寸验证限制见[兼容矩阵](ktx2-conformance.md)。
 - 如已安装 Playwright 及支持 WebGPU、BC3 的 Chromium，运行 `node tools/test-browser.mjs`。浏览器用例观察实际网络请求，并抽取屏幕上的像素与样例纹素换算的颜色逐点比较。
-- [公开包复验工作流](../.github/workflows/registry-consumer.yml)在 Linux、macOS、Windows 上分别创建新的匿名 MoonBit 环境，默认安装 0.5.0，并用 Wasm-GC 运行独立消费工程。需要比较历史版本时可以修改版本输入。该工作流只读，没有发布步骤。
+- [主分支的公开包复验工作流](https://github.com/JQ-ai-nb/miprelay/actions/workflows/registry-consumer.yml)在 Linux、macOS、Windows 上分别创建新的匿名 MoonBit 环境，默认安装 0.6.0，并用 Wasm-GC 运行独立工程。需要比较历史版本时可以修改版本输入。该工作流只读，没有发布步骤。
 
 ## Windows 原生测试
 
@@ -116,5 +122,7 @@ moon test --target native --deny-warn
 若使用独立解压的 MSVC，可将 `MOON_CC` 改为 `cl.exe` 的绝对路径。需要同时配置该工具链的 `PATH`、`INCLUDE`、`LIB`，并保证 `lib.exe`、`link.exe` 来自对应的 x64 目录。参见 [Moon 的编译器选择逻辑](https://github.com/moonbitlang/moon/blob/ccd306a/crates/moonutil/src/compiler_flags.rs#L821-L840) 和 [Microsoft 命令行构建说明](https://learn.microsoft.com/cpp/build/building-on-the-command-line)。[CI 配置](../.github/workflows/ci.yml) 包含独立的 Windows MSVC 测试任务。
 
 ## 历史版本
+
+[0.5.0 发布源码](https://github.com/JQ-ai-nb/miprelay/tree/9981c8eca44228e877a673a8a1dc9b51fec5719a) · [0.5.0 源码 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/48739613977) · [0.5.0 三平台安装结果](https://github.com/JQ-ai-nb/miprelay/actions/runs/48764990968)
 
 [0.3.0 的发布源码与当时的验证记录](https://github.com/JQ-ai-nb/miprelay/tree/dadca6323ab019bd70f59c06cad84ebd7f536079)仍可查阅。[0.3.0 三平台安装结果](https://github.com/JQ-ai-nb/miprelay/actions/runs/48737799100)

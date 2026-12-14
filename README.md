@@ -4,9 +4,9 @@ MipRelay 是面向 MoonBit 和 WebGPU 的 KTX2 纹理读写与渐进加载库。
 
 MoonBit 核心负责格式解析、64 位文件区间、纹素块布局、调度、解压及写出。Node 示例接入本地文件，浏览器示例接入 HTTP Range 和 WebGPU。库与示例通过 Khronos 工具生成的 KTX2 文件互通。
 
-## 安装与验证 0.5.0
+## 安装与验证 0.6.0
 
-[Mooncakes 0.5.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.5.0) 已发布。公开包包含 RGBA8 缩略层生成、图集矩形读取、压缩纹理批量提取及 WebGPU 缓冲区传输接口。
+[Mooncakes 0.6.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.6.0) 支持批量读取同一图集中的重叠区域，也提供 RGBA8 缩略层生成、压缩纹理批量提取和 WebGPU 缓冲区传输接口。已有 MoonBit 工程可直接运行 `moon add JQ-ai-nb/miprelay@0.6.0`。
 
 ### 从空目录调用公开包
 
@@ -47,7 +47,7 @@ fn main {
 在该目录安装并运行。
 
 ```sh
-moon add JQ-ai-nb/miprelay@0.5.0
+moon add JQ-ai-nb/miprelay@0.6.0
 moon run . --target wasm-gc --deny-warn
 ```
 
@@ -55,13 +55,13 @@ moon run . --target wasm-gc --deny-warn
 
 ### 验证发布包
 
-在 MipRelay 仓库根目录运行以下命令。脚本创建独立的 MoonBit 工程，从公开注册表安装指定版本，检查双层纹理的裁剪、缩略图像素和图集区域的字节。
+在 MipRelay 仓库根目录运行以下命令。脚本创建独立的 MoonBit 工程，从公开注册表安装指定版本，检查双层纹理的裁剪、缩略图像素和图集区域的字节。最后一个用例按右、左、右的顺序提取三个重叠选区，只读取一帧 ZLIB，并逐字节验证返回的 24 字节。
 
 ```sh
-python tools/test-package.py --registry --registry-version 0.5.0
+python tools/test-package.py --registry --registry-version 0.6.0
 ```
 
-[三平台匿名安装结果](https://github.com/JQ-ai-nb/miprelay/actions/runs/48764990968) · [发布源码与四目标 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/48739613977) · [完整复现指南](docs/reproduce.md) · [30 秒渐进加载实录（MP4）](docs/media/miprelay-0.5.0-budget.mp4)
+[三平台匿名安装结果](https://github.com/JQ-ai-nb/miprelay/actions/runs/49308683435) · [发布源码 CI（含 Windows MSVC）](https://github.com/JQ-ai-nb/miprelay/actions/runs/49307034255) · [完整复现指南](docs/reproduce.md) · [30 秒渐进加载实录（录于 0.5.0）](docs/media/miprelay-0.5.0-budget.mp4)
 
 ## KTX 2.0 容器兼容
 
@@ -111,7 +111,7 @@ python tools/test-interop.py --ktx ktx
 
 ## 库接口
 
-源码版 0.6.0 新增 `@transform.plan_regions` 和命令 `tiles-standard`，可以一次提取多块图标。Raw 只读选区并集，Zstd 和 ZLIB 对同一 mip 只解压一次。重复图标会按传入顺序重复输出。[用同一张图集比较两种读法](docs/reproduce.md#批量读取重叠图标)。上面的公开包 0.5.0 仍使用单矩形接口。
+从 0.6.0 起，MoonBit 工程可通过 `JQ-ai-nb/miprelay/transform` 的 `@transform.plan_regions` 一次提取多块图标。Raw 只读选区并集，Zstd 和 ZLIB 对同一 mip 只解压一次。重复图标会按传入顺序重复输出。仓库中的 Node.js 命令 `tiles-standard` 提供了[同一张图集的两种读法](docs/reproduce.md#批量读取重叠图标)。
 
 - 容器接口 `JQ-ai-nb/miprelay/standard` 负责 64 位 mip 索引、DFD、SGD 和子资源区间。变换接口 `JQ-ai-nb/miprelay/transform` 负责有界的逐层解压、mip 裁剪以及 Raw／Zstd／ZLIB 转换。
 - `plan_raw_region` 可以选中一张图集里的矩形。命令行 `batch-standard` 读取未超压缩纹理时走精确区间；遇到 Zstd 或 ZLIB 时按选中的 mip 读取，同一层只解压一次。[批量提取示例](docs/reproduce.md#从立方体数组按指定顺序取面)
