@@ -23,7 +23,8 @@ def consumer_manifest(*, with_transform, with_mipmap=False):
         imports.append(f"{MODULE}/transform")
     if with_mipmap:
         imports.append(f"{MODULE}/mipmap")
-    return 'import {\n' + ''.join(f'  "{name}",\n' for name in imports) + '}\npkgtype(kind: "executable")\n'
+    return ('import {\n' + ''.join(f'  "{name}",\n' for name in imports)
+            + '}\npkgtype(kind: "executable")\nsupported_targets = "wasm-gc"\n')
 
 
 # A consumer's own two-layer, non-square image and fixed expected thumbnail pixels.
@@ -193,7 +194,9 @@ fn main {
 def run_consumer(consumer, expected):
     result = subprocess.run(["moon", "run", ".", "--target", "wasm-gc", "--deny-warn"],
                             cwd=consumer, capture_output=True, encoding="utf-8", errors="replace")
-    if result.returncode or expected not in result.stdout.splitlines():
+    # Moon may report manifest warnings on stderr even with --deny-warn and exit 0.
+    if (result.returncode or expected not in result.stdout.splitlines()
+            or re.search(r"^Warning:", result.stderr, re.MULTILINE)):
         raise RuntimeError(result.stdout + result.stderr)
     print(result.stdout.strip())
 
