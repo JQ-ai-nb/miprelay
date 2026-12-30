@@ -1,13 +1,38 @@
 # MipRelay 复现指南
 
-## 从公开注册表验证 0.6.0
+## 固定编译器并检查当前提交
 
-准备 MoonBit 1.0 RC1 或兼容版本、Python 3、Git 和网络。使用当前主分支时，在仓库根目录执行最后一行即可。要从头复核，可在空目录按顺序运行，固定到 [0.6.0 的发布源码](https://github.com/JQ-ai-nb/miprelay/tree/17e2bb8e4d7cde93d4b05568b067a5c5e0c37cf2)。发布快照中的 README 仍显示旧版安装命令，安装 0.6.0 请使用下方命令或[主分支的最小示例](https://github.com/JQ-ai-nb/miprelay/blob/main/README.md#从空目录调用公开包)。
+使用 MoonBit `1.0.0-rc3+59b6157b9`、Python 3、Git、Node.js 22+ 和对应平台的 C 工具链。运行[官方安装程序](https://www.moonbitlang.com/download/)前设置环境变量 `MOONBIT_INSTALL_VERSION=1.0.0-rc3+59b6157b9`。已有其他版本时，可用独立的 `MOON_HOME`，并将它的 `bin` 目录置于当前终端的 PATH 首位。运行 `moon version --all` 应看到 `moonc v1.0.0-rc3+59b6157b9`。
 
 ```sh
 git clone https://github.com/JQ-ai-nb/miprelay.git miprelay-release
 cd miprelay-release
-git checkout --detach 17e2bb8e4d7cde93d4b05568b067a5c5e0c37cf2
+git rev-parse HEAD
+moon update
+python tools/test-backends.py
+python tools/test-package.py
+```
+
+用 `git rev-parse HEAD` 的完整提交号对照[主分支 CI](https://github.com/JQ-ai-nb/miprelay/actions/workflows/ci.yml?query=branch%3Amain)。[检查脚本](../tools/test-backends.py)验证编译器版本，运行 `moon fmt --check`、`moon info` 和各目标的 `moon info --target`。接着对 JS、Wasm、Wasm-GC、Native 分别以 `--debug` 和 `--release` 执行 `moon check`、`moon build`、`moon test`，每步均加 `--deny-warn`。每组应至少通过原有 71 项测试。JS 专用的 `bridge` 在 `moon info --target js` 中会显示相对默认 Wasm 目标的接口差异。
+
+主分支用抽象类型表示 `RgbaMipStream`、`SelectionReader`，调用方仍可显式声明这两个类型并使用原来的方法。上面的最后一条命令把当前提交打包、解压到临时目录并用独立模块调用。项目清单沿用 0.6.0，源码快照请按 Git 提交号区分。已发布的 0.6.0 保留了发布时的声明和 README。
+
+### 复核 14 字节与 24 字节的选择结果
+
+在仓库根目录单独运行以下测试。
+
+```sh
+moon test src/transform/regions_test.mbt --target wasm-gc --release --deny-warn --filter "two compressed mips supply repeated tiles from different layers and depth slices"
+```
+
+- **14 字节**　[体纹理用例](../src/transform/regions_test.mbt)分别用 ZLIB 和 Zstd 读取两个 mip，共解压 152 字节。损坏的第二帧被拒绝，重试时读取位置保持不变。最终按 6、1、1、6 字节拼接并逐字节比较。
+- **24 字节**　[外部模块用例](../tools/test-package.py)显式声明两个抽象类型，验证缩略层迭代和矩形读取。重叠选区来自同一个 mip，三个选区各占 8 字节。当前源码包和公开包都要通过这个用例。
+
+## 从公开注册表验证 0.6.0
+
+在当前仓库根目录执行以下命令。它单独验证已发布的依赖，保留上一步的源码版本。若要检查[发布时的源码](https://github.com/JQ-ai-nb/miprelay/tree/17e2bb8e4d7cde93d4b05568b067a5c5e0c37cf2)，请单独查看该历史提交。
+
+```sh
 python tools/test-package.py --registry --registry-version 0.6.0
 ```
 
@@ -69,7 +94,7 @@ GPU 使用者可在配有 WebGPU 的 Chromium 环境执行 `node tools/test-brow
 
 ### 批量读取重叠图标
 
-使用 0.6.0 源码构建 JS 后，沿用上一节生成的两个文件。在第 0 级选两个重叠的 2×2 图标，中间插入第 2 级缩略图，最后重复第一个图标。参数依次是 `mip:层:面:深度块:x:y:宽:高`，矩形坐标和宽高以纹素计。
+使用当前源码构建 JS 后，沿用上一节生成的两个文件。在第 0 级选两个重叠的 2×2 图标，中间插入第 2 级缩略图，最后重复第一个图标。参数依次是 `mip:层:面:深度块:x:y:宽:高`，矩形坐标和宽高以纹素计。
 
 ```sh
 node tools/miprelay.mjs tiles-standard atlas.ktx2 raw-tiles.bin 0:0:0:0:2:1:2:2 2:0:0:0:0:0:1:1 0:0:0:0:1:1:2:2 0:0:0:0:2:1:2:2
@@ -115,8 +140,7 @@ node tools/serve.mjs 8080
 ```powershell
 $env:MOON_CC = 'cl.exe'
 moon update
-moon check --target native --deny-warn
-moon test --target native --deny-warn
+python tools/test-backends.py --target native
 ```
 
 若使用独立解压的 MSVC，可将 `MOON_CC` 改为 `cl.exe` 的绝对路径。需要同时配置该工具链的 `PATH`、`INCLUDE`、`LIB`，并保证 `lib.exe`、`link.exe` 来自对应的 x64 目录。参见 [Moon 的编译器选择逻辑](https://github.com/moonbitlang/moon/blob/ccd306a/crates/moonutil/src/compiler_flags.rs#L821-L840) 和 [Microsoft 命令行构建说明](https://learn.microsoft.com/cpp/build/building-on-the-command-line)。[CI 配置](../.github/workflows/ci.yml) 包含独立的 Windows MSVC 测试任务。

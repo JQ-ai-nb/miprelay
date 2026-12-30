@@ -83,7 +83,10 @@ test "two compressed mips supply repeated tiles from different layers and depth 
     assert_eq(plan.read_count(), 2)
     assert_eq(plan.request(0), tail)
     assert_eq(plan.request(1), base)
-    assert_eq((plan.wire_bytes, plan.decoded_bytes), (wire, 152))
+    assert_eq(
+      (plan.wire_bytes, plan.decoded_bytes, plan.output_bytes),
+      (wire, 152, 14),
+    )
     let reader = plan.reader()
     reader.accept(fetched(file, tail), range=tail)
     let frame = fetched(file, base)
@@ -98,7 +101,9 @@ test "two compressed mips supply repeated tiles from different layers and depth 
     reader.accept(frame, range=base)
     // Last slice starts at value 135; the other selected pixel is 30+14.
     let expected = b"\x8d\x8e\x8f\x92\x93\x94"
-    assert_eq(reader.finish(), expected + b"Y\x2c" + expected)
+    let result = reader.finish()
+    assert_eq(result.length(), 14)
+    assert_eq(result, expected + b"Y\x2c" + expected)
   }
 }
 

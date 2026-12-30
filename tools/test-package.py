@@ -95,6 +95,15 @@ fn verify() -> Unit raise {
   let chain = @mipmap.generate_rgba8(3, 2, a+a+b+b, planes=2, byte_limit=56)
   assert_eq(chain.length(), 2)
   assert_eq(chain[1], b"\xff\x00\x00\xaa\x55\xaa\xaa\xff")
+  // Consumers must be able to name the stream and advance it using only its API.
+  let stream : @mipmap.RgbaMipStream =
+    @mipmap.stream_rgba8(3, 2, a+a+b+b, planes=2, byte_limit=56)
+  for i, expected in chain {
+    guard stream.next() is Some((level, data)) else { abort("missing level") }
+    assert_eq(level.mip, i)
+    assert_eq(data, expected)
+  }
+  assert_true(stream.next() is None)
   let raw = @miprelay.write_rgba8(3, 2, chain, array_layers=2)
   let atlas = @standard.open_bytes(raw)
   let tile = atlas.plan_raw_region(
@@ -152,16 +161,27 @@ fn verify() -> Unit raise {
   let plan = @transform.plan_regions(
     image, [right, left, right], decoded_limit=12, output_limit=24, max_requests=1,
   )
+  assert_eq(plan.read_count(), 1)
+  let reader : @transform.SelectionReader = plan.reader()
+  let span = reader.next_request().unwrap()
+  assert_eq(span, image.level(0).span)
+  let at = span.offset.to_int()
+  reader.accept(file[at:at + span.length.to_int()].to_owned(), range=span)
+  assert_true(reader.next_request() is None)
+  let result = reader.finish()
+  assert_eq(plan.decoded_bytes, 12)
+  assert_eq(result.length(), 24)
+  assert_eq(result, b"efghijklabcdefghefghijkl")
+  assert_eq(reader.finish(), result)
+  // The synchronous path must consume the same single frame.
   let mut reads = 0
-  let result = plan.execute(span => {
+  let repeated = plan.execute(request => {
     reads += 1
-    assert_eq(span, image.level(0).span)
-    let at = span.offset.to_int()
-    file[at:at + span.length.to_int()].to_owned()
+    assert_eq(request, span)
+    file[at:at + request.length.to_int()].to_owned()
   })
   assert_eq(reads, 1)
-  assert_eq(plan.decoded_bytes, 12)
-  assert_eq(result, b"efghijklabcdefghefghijkl")
+  assert_eq(repeated, result)
 }
 fn main {
   verify() catch { err => abort(@debug.to_string(err)) }

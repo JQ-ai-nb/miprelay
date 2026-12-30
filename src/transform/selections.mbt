@@ -205,11 +205,11 @@ pub fn SelectionPlan::output_span(
 /// State for an asynchronous range source. Keep the underlying source revision
 /// fixed and deliver the response to next_request(). Invalid responses leave
 /// the cursor unchanged, so the caller can retry the same request.
-pub struct SelectionReader {
-  priv plan : SelectionPlan
-  priv mut cursor : Int32
-  priv mut storage : FixedArray[Byte]
-  priv mut result : Bytes?
+struct SelectionReader {
+  plan : SelectionPlan
+  mut cursor : Int32
+  mut storage : FixedArray[Byte]
+  mut result : Bytes?
 }
 
 ///|

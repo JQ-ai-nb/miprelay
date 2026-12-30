@@ -6,11 +6,13 @@ MoonBit 核心负责格式解析、64 位文件区间、纹素块布局、调度
 
 ## 安装与验证 0.6.0
 
+仓库按 MoonBit `1.0.0-rc3+59b6157b9` 验证。[主分支 CI](https://github.com/JQ-ai-nb/miprelay/actions/workflows/ci.yml?query=branch%3Amain) 检查当前提交。主分支已将 `RgbaMipStream` 和 `SelectionReader` 改为抽象类型，外部仍使用原有名称、工厂函数和方法。这个修复尚未发布到 Mooncakes，核对源码请使用主分支。
+
 [Mooncakes 0.6.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.6.0) 支持批量读取同一图集中的重叠区域，也提供 RGBA8 缩略层生成、压缩纹理批量提取和 WebGPU 缓冲区传输接口。已有 MoonBit 工程可直接运行 `moon add JQ-ai-nb/miprelay@0.6.0`。
 
 ### 从空目录调用公开包
 
-准备 MoonBit 1.0 RC1 或兼容版本。在空目录中创建以下三个文件，生成并核对一张 2×2 RGBA8 纹理的 1×1 缩略层。
+按[复现指南](docs/reproduce.md#固定编译器并检查当前提交)确认编译器版本。在空目录中创建以下三个文件，生成并核对一张 2×2 RGBA8 纹理的 1×1 缩略层。
 
 `moon.mod`
 
@@ -61,7 +63,7 @@ moon run . --target wasm-gc --deny-warn
 python tools/test-package.py --registry --registry-version 0.6.0
 ```
 
-[三平台匿名安装结果](https://github.com/JQ-ai-nb/miprelay/actions/runs/49308683435) · [发布源码 CI（含 Windows MSVC）](https://github.com/JQ-ai-nb/miprelay/actions/runs/49307034255) · [完整复现指南](docs/reproduce.md) · [30 秒渐进加载实录（录于 0.5.0）](docs/media/miprelay-0.5.0-budget.mp4)
+[0.6.0 发布时的三平台匿名安装](https://github.com/JQ-ai-nb/miprelay/actions/runs/49308683435) · [0.6.0 发布时的源码 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/49307034255) · [完整复现指南](docs/reproduce.md) · [30 秒渐进加载实录（录于 0.5.0）](docs/media/miprelay-0.5.0-budget.mp4)
 
 ## KTX 2.0 容器兼容
 
@@ -69,7 +71,7 @@ python tools/test-package.py --registry --registry-version 0.6.0
 
 ## 快速运行
 
-需要 MoonBit 1.0 RC1 或兼容版本、Node.js 22+。用具备 WebGPU 的 Chromium 打开浏览器示例。
+使用 MoonBit `1.0.0-rc3+59b6157b9` 和 Node.js 22+。用具备 WebGPU 的 Chromium 打开浏览器示例。
 
 ```sh
 moon update
@@ -125,20 +127,19 @@ python tools/test-interop.py --ktx ktx
 
 ## 验证与来源
 
-在仓库根目录执行。安装与当前平台匹配的 C 工具链后可运行 native 测试。Windows 需要 MSVC 和 Windows SDK，见 [Windows 原生测试](docs/reproduce.md#windows-原生测试)。外部互通测试还需 Node.js、Python 3 和 Khronos KTX-Software。
+在仓库根目录执行。全后端脚本使用 Python 3 和与当前平台匹配的 C 工具链。Windows 需要 MSVC 和 Windows SDK，见 [Windows 原生测试](docs/reproduce.md#windows-原生测试)。脚本核对编译器，执行格式及接口检查，并在 JS、Wasm、Wasm-GC、Native 上分别运行 Debug 和 Release 的严格检查、构建与测试。外部互通测试还需 Node.js 和 Khronos KTX-Software 4.4.2。
 
 ```sh
-moon fmt --check
-moon check --target wasm-gc --deny-warn
-moon test --target wasm --deny-warn
-moon test --target wasm-gc --deny-warn
-moon test --target js --deny-warn
-moon test --target native --deny-warn
-moon build --target js --release --deny-warn
+moon update
+python tools/test-backends.py
+python tools/test-package.py
+node --test tools/test-range.mjs
+node tools/test-range-large.mjs
 python tools/test-interop.py --ktx ktx
 python tools/test-standards.py --ktx ktx
 python tools/test-pvrtc.py --ktx ktx
-python tools/test-package.py
+python tools/test-cli-ranges.py --ktx ktx
+python tools/test-asset-pipeline.py --ktx ktx
 ```
 
 对含小尺寸 PVRTC1 层的文件，`compress-standard ... --verify` 会在写出新文件前逐级比对纹理块，并用 Khronos 校验副本。原文件的严格校验结果会保留。[复现 PVRTC1 兼容导出](docs/ktx2-conformance.md#小尺寸-pvrtc1-的兼容导出)

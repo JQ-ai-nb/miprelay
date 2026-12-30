@@ -1,11 +1,11 @@
 ///|
 /// Pull one mip at a time when the caller can consume each level immediately.
-pub struct RgbaMipStream {
-  priv layout : Array[RgbaLevel]
-  priv planes : Int32
-  priv srgb : Bool
-  priv mut next_index : Int32
-  priv mut previous : Bytes
+struct RgbaMipStream {
+  layout : Array[RgbaLevel]
+  planes : Int32
+  srgb : Bool
+  mut next_index : Int32
+  mut previous : Bytes
 }
 
 ///|
