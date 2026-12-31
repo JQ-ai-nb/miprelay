@@ -4,11 +4,11 @@ MipRelay 是面向 MoonBit 和 WebGPU 的 KTX2 纹理读写与渐进加载库。
 
 MoonBit 核心负责格式解析、64 位文件区间、纹素块布局、调度、解压及写出。Node 示例接入本地文件，浏览器示例接入 HTTP Range 和 WebGPU。库与示例通过 Khronos 工具生成的 KTX2 文件互通。
 
-## 安装与验证 0.6.0
+## 安装与验证 0.6.1
 
-仓库按 MoonBit `1.0.0-rc3+59b6157b9` 验证。[主分支 CI](https://github.com/JQ-ai-nb/miprelay/actions/workflows/ci.yml?query=branch%3Amain) 检查当前提交。主分支已将 `RgbaMipStream` 和 `SelectionReader` 改为抽象类型，外部仍使用原有名称、工厂函数和方法。这个修复尚未发布到 Mooncakes，核对源码请使用主分支。
+0.6.1 将 `RgbaMipStream` 和 `SelectionReader` 改为抽象类型，保留原有名称、工厂函数和方法。编译和测试使用 MoonBit `1.0.0-rc3+59b6157b9`。
 
-[Mooncakes 0.6.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.6.0) 支持批量读取同一图集中的重叠区域，也提供 RGBA8 缩略层生成、压缩纹理批量提取和 WebGPU 缓冲区传输接口。已有 MoonBit 工程可直接运行 `moon add JQ-ai-nb/miprelay@0.6.0`。
+[Mooncakes 0.6.1](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.6.1) 支持批量读取同一图集中的重叠区域，也提供 RGBA8 缩略层生成、压缩纹理批量提取和 WebGPU 缓冲区传输接口。已有 MoonBit 工程可直接运行 `moon add JQ-ai-nb/miprelay@0.6.1`。
 
 ### 从空目录调用公开包
 
@@ -49,7 +49,7 @@ fn main {
 在该目录安装并运行。
 
 ```sh
-moon add JQ-ai-nb/miprelay@0.6.0
+moon add JQ-ai-nb/miprelay@0.6.1
 moon run . --target wasm-gc --deny-warn
 ```
 
@@ -60,10 +60,10 @@ moon run . --target wasm-gc --deny-warn
 在 MipRelay 仓库根目录运行以下命令。脚本创建独立的 MoonBit 工程，从公开注册表安装指定版本，检查双层纹理的裁剪、缩略图像素和图集区域的字节。最后一个用例按右、左、右的顺序提取三个重叠选区，只读取一帧 ZLIB，并逐字节验证返回的 24 字节。
 
 ```sh
-python tools/test-package.py --registry --registry-version 0.6.0
+python tools/test-package.py --registry --registry-version 0.6.1
 ```
 
-[0.6.0 发布时的三平台匿名安装](https://github.com/JQ-ai-nb/miprelay/actions/runs/49308683435) · [0.6.0 发布时的源码 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/49307034255) · [完整复现指南](docs/reproduce.md) · [30 秒渐进加载实录（录于 0.5.0）](docs/media/miprelay-0.5.0-budget.mp4)
+[三平台公开包验证](https://github.com/JQ-ai-nb/miprelay/actions/workflows/registry-consumer.yml) · [源码 CI](https://github.com/JQ-ai-nb/miprelay/actions/workflows/ci.yml) · [完整复现指南](docs/reproduce.md) · [30 秒渐进加载实录（录于 0.5.0）](docs/media/miprelay-0.5.0-budget.mp4)
 
 ## KTX 2.0 容器兼容
 

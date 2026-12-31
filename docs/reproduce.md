@@ -15,7 +15,7 @@ python tools/test-package.py
 
 用 `git rev-parse HEAD` 的完整提交号对照[主分支 CI](https://github.com/JQ-ai-nb/miprelay/actions/workflows/ci.yml?query=branch%3Amain)。[检查脚本](../tools/test-backends.py)验证编译器版本，运行 `moon fmt --check`、`moon info` 和各目标的 `moon info --target`。接着对 JS、Wasm、Wasm-GC、Native 分别以 `--debug` 和 `--release` 执行 `moon check`、`moon build`、`moon test`，每步均加 `--deny-warn`。每组应至少通过原有 71 项测试。JS 专用的 `bridge` 在 `moon info --target js` 中会显示相对默认 Wasm 目标的接口差异。
 
-主分支用抽象类型表示 `RgbaMipStream`、`SelectionReader`，调用方仍可显式声明这两个类型并使用原来的方法。上面的最后一条命令把当前提交打包、解压到临时目录并用独立模块调用。项目清单沿用 0.6.0，源码快照请按 Git 提交号区分。已发布的 0.6.0 保留了发布时的声明和 README。
+0.6.1 用抽象类型表示 `RgbaMipStream` 和 `SelectionReader`。调用方仍可显式声明这两个类型并使用原来的方法。上面的最后一条命令将当前提交打包，在临时目录解压后用独立模块调用。
 
 ### 复核 14 字节与 24 字节的选择结果
 
@@ -28,22 +28,22 @@ moon test src/transform/regions_test.mbt --target wasm-gc --release --deny-warn 
 - **14 字节**　[体纹理用例](../src/transform/regions_test.mbt)分别用 ZLIB 和 Zstd 读取两个 mip，共解压 152 字节。损坏的第二帧被拒绝，重试时读取位置保持不变。最终按 6、1、1、6 字节拼接并逐字节比较。
 - **24 字节**　[外部模块用例](../tools/test-package.py)显式声明两个抽象类型，验证缩略层迭代和矩形读取。重叠选区来自同一个 mip，三个选区各占 8 字节。当前源码包和公开包都要通过这个用例。
 
-## 从公开注册表验证 0.6.0
+## 从公开注册表验证 0.6.1
 
-在当前仓库根目录执行以下命令。它单独验证已发布的依赖，保留上一步的源码版本。若要检查[发布时的源码](https://github.com/JQ-ai-nb/miprelay/tree/17e2bb8e4d7cde93d4b05568b067a5c5e0c37cf2)，请单独查看该历史提交。
+在仓库根目录执行以下命令。这个步骤从 Mooncakes 安装指定版本，独立于上一步构建的本地包。
 
 ```sh
-python tools/test-package.py --registry --registry-version 0.6.0
+python tools/test-package.py --registry --registry-version 0.6.1
 ```
 
-验证程序在临时目录创建独立模块，从公开注册表安装 [JQ-ai-nb/miprelay@0.6.0](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.6.0)。它检查双层纹理的 ZLIB／Zstd 转换、重复选择时的输出顺序、缩略图字节和 2×2 图集区域的 GPU 暂存布局。最后一个用例从 3×1 的 RGBA8 图集中按右、左、右的顺序取三个 2×1 矩形，核对只读一帧 ZLIB、解压 12 字节、按序输出 24 字节。成功时标准输出的最后两行如下。
+验证程序在临时目录创建独立模块，从公开注册表安装 [JQ-ai-nb/miprelay@0.6.1](https://mooncakes.io/docs/JQ-ai-nb/miprelay@0.6.1)。它检查双层纹理的 ZLIB／Zstd 转换、重复选择时的输出顺序、缩略图字节和 2×2 图集区域的 GPU 暂存布局。最后一个用例从 3×1 的 RGBA8 图集中按右、左、右的顺序取三个 2×1 矩形，核对只读一帧 ZLIB、解压 12 字节、按序输出 24 字节。成功时标准输出的最后两行如下。
 
 ```text
 Consumer: three overlapping tiles, one ZLIB frame, 24 ordered bytes
-Verified JQ-ai-nb/miprelay@0.6.0 from the public registry
+Verified JQ-ai-nb/miprelay@0.6.1 from the public registry
 ```
 
-[发布提交的 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/49307034255) 在 Linux 的 JS、Wasm、Wasm-GC、Native 和 Windows 的 MSVC Native 上各通过 71/71 项测试。[公开包安装验证](https://github.com/JQ-ai-nb/miprelay/actions/runs/49308683435) 在 Windows、Linux 和 macOS 上分别匿名安装 0.6.0，并用 Wasm-GC 运行独立工程。公开 ZIP 的 SHA-256 为 `ba4a5740dd7a0fc7c263e177a1470aded6397106c204f62c488dbff241f0ed58`。
+核对同一提交的两项验证时，请对照两次运行的完整提交号。[源码 CI](https://github.com/JQ-ai-nb/miprelay/actions/workflows/ci.yml) 测试当前提交构建的包，并用前一版 0.6.0 做兼容性回归。[三平台公开包验证](https://github.com/JQ-ai-nb/miprelay/actions/workflows/registry-consumer.yml) 在发版后运行，请确认输入版本为 `0.6.1`。
 
 ## 从立方体数组按指定顺序取面
 
@@ -131,7 +131,7 @@ node tools/serve.mjs 8080
 - 运行 `moon test --target wasm-gc --deny-warn`。当前源码还会用带填充间隙的 R8 纹理检查分段读取，用尺寸不规则的双层体纹理检查裁剪后每一层和深度切片的字节。可切换 `js`、`wasm`、`native` 目标，native 需要该平台支持的 C 工具链。
 - 如已安装 Khronos KTX-Software 4.4.2 并完成前面的 JS 构建，运行 `python tools/test-standards.py --ktx ktx`，可复查 17 类输入的容器及重组结果。Basis 像素转码的外部依赖和 PVRTC1 小尺寸验证限制见[兼容矩阵](ktx2-conformance.md)。
 - 如已安装 Playwright 及支持 WebGPU、BC3 的 Chromium，运行 `node tools/test-browser.mjs`。浏览器用例观察实际网络请求，并抽取屏幕上的像素与样例纹素换算的颜色逐点比较。
-- [主分支的公开包复验工作流](https://github.com/JQ-ai-nb/miprelay/actions/workflows/registry-consumer.yml)在 Linux、macOS、Windows 上分别创建新的匿名 MoonBit 环境，默认安装 0.6.0，并用 Wasm-GC 运行独立工程。需要比较历史版本时可以修改版本输入。该工作流只读，没有发布步骤。
+- [主分支的公开包复验工作流](https://github.com/JQ-ai-nb/miprelay/actions/workflows/registry-consumer.yml)在 Linux、macOS、Windows 上分别创建新的匿名 MoonBit 环境，默认安装 0.6.1，并用 Wasm-GC 运行独立工程。需要比较历史版本时可以修改版本输入。该工作流只读，没有发布步骤。
 
 ## Windows 原生测试
 
@@ -146,6 +146,8 @@ python tools/test-backends.py --target native
 若使用独立解压的 MSVC，可将 `MOON_CC` 改为 `cl.exe` 的绝对路径。需要同时配置该工具链的 `PATH`、`INCLUDE`、`LIB`，并保证 `lib.exe`、`link.exe` 来自对应的 x64 目录。参见 [Moon 的编译器选择逻辑](https://github.com/moonbitlang/moon/blob/ccd306a/crates/moonutil/src/compiler_flags.rs#L821-L840) 和 [Microsoft 命令行构建说明](https://learn.microsoft.com/cpp/build/building-on-the-command-line)。[CI 配置](../.github/workflows/ci.yml) 包含独立的 Windows MSVC 测试任务。
 
 ## 历史版本
+
+[0.6.0 源码](https://github.com/JQ-ai-nb/miprelay/tree/17e2bb8e4d7cde93d4b05568b067a5c5e0c37cf2) · [源码 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/49307034255) · [三平台安装](https://github.com/JQ-ai-nb/miprelay/actions/runs/49308683435)。该版公开 ZIP 的 SHA-256 为 `ba4a5740dd7a0fc7c263e177a1470aded6397106c204f62c488dbff241f0ed58`。
 
 [0.5.0 发布源码](https://github.com/JQ-ai-nb/miprelay/tree/9981c8eca44228e877a673a8a1dc9b51fec5719a) · [0.5.0 源码 CI](https://github.com/JQ-ai-nb/miprelay/actions/runs/48739613977) · [0.5.0 三平台安装结果](https://github.com/JQ-ai-nb/miprelay/actions/runs/48764990968)
 

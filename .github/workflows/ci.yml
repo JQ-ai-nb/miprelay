@@ -55,7 +55,7 @@ jobs:
         run: node --test tools/test-range.mjs
       - name: Consume the archive built from this commit
         run: python3 tools/test-package.py
-      - name: Independently consume the exact public Mooncakes release
+      - name: Verify compatibility with the previous public release (0.6.0)
         run: python3 tools/test-package.py --registry --registry-version 0.6.0
       - name: Verify with Khronos KTX-Software v4.4.2
         run: |
